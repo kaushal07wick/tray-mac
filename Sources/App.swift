@@ -312,15 +312,39 @@ final class TrayPanel: NSPanel {
     screen = a[((a.firstIndex(of: screen) ?? 0) + 1) % a.count]
     adjust()
   }
+  private static let positionKey = "trayPosition"
+  func saveTrayPosition() {
+    let frame = screen.frame
+    preferences.set([frame.maxX - tray.frame.maxX, tray.frame.minY - frame.minY],
+                    forKey: Self.positionKey)
+  }
+  func dragTray(by delta: CGSize) {
+    // The gesture is local to the moving capsule, so each delta is the remaining distance.
+    placeTray(at: CGPoint(x: tray.frame.minX + delta.width, y: tray.frame.minY - delta.height))
+  }
+  private func placeTray(at origin: CGPoint) {
+    let visible = screen.visibleFrame
+    // Allow the capsule beside the Dock, leaving room above and to the left for the Inbox.
+    let x = max(visible.minX, min(origin.x, visible.maxX - size.width))
+    let y = max(screen.frame.minY + 4 - DockLayout.bottom, min(origin.y, visible.maxY - 360))
+    let room = visible.maxY - y
+    if model.room != room { model.room = room }
+    // Keep the handle reachable even if it's dropped over the Dock.
+    let level: NSWindow.Level = y + DockLayout.bottom < visible.minY ? .statusBar : .floating
+    if tray.level != level { tray.level = level }
+    tray.setFrame(CGRect(x: x, y: y, width: size.width, height: model.canvasHeight), display: true)
+  }
   @objc func adjust() {
     closePreview()
     if !NSScreen.screens.contains(screen) { screen = NSScreen.main ?? NSScreen.screens[0] }
     let f = screen.visibleFrame
     if welcome != nil { placeWelcome() }
-    model.room = f.height
-    tray.setFrame(
-      CGRect(x: f.maxX - size.width, y: f.minY, width: size.width, height: model.canvasHeight),
-      display: true)
+    if let offset = preferences.array(forKey: Self.positionKey) as? [CGFloat], offset.count == 2 {
+      placeTray(at: CGPoint(x: screen.frame.maxX - size.width - offset[0],
+                            y: screen.frame.minY + offset[1]))
+    } else {
+      placeTray(at: CGPoint(x: f.maxX - size.width, y: f.minY))
+    }
     if !trayHidden && welcome == nil && !needsSetup {
       track()
       tray.orderFrontRegardless()

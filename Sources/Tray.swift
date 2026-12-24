@@ -837,6 +837,12 @@ private struct DockControl: View {
   }
   var body: some View {
     compact
+      .highPriorityGesture(
+        DragGesture(minimumDistance: 4)
+          .onChanged { m.host?.dragTray(by: $0.translation) }
+          .onEnded { _ in m.host?.saveTrayPosition() }
+      )
+      .help("Drag to move Tray")
       .onHover { inside in
         withAnimation(m.reduced ? nil : .easeInOut(duration: inside ? 0.135 : 0.185)) {
           hovered = inside

@@ -39,6 +39,31 @@ private final class ClickTarget: NSPanel {
   }
   let p = CGPoint(x: 30, y: 30)
   precondition(!tray.canBecomeKey)
+  let original = tray.frame
+  let room = m.room
+  tray.alphaValue = 0
+  c.adjust()
+  tray.contentView?.layoutSubtreeIfNeeded()
+  tray.contentView?.displayIfNeeded()
+  let initial = tray.frame
+  let center = CGPoint(x: m.dockFrame.midX, y: size.height - m.dockFrame.midY)
+  mouse(.leftMouseDown, tray, center)
+  mouse(.leftMouseDragged, tray, CGPoint(x: center.x - 15, y: center.y - 10))
+  mouse(.leftMouseDragged, tray, CGPoint(x: center.x - 18, y: center.y - 1000))
+  mouse(.leftMouseUp, tray, center)
+  let moved = tray.frame
+  precondition(m.mode == 0 && moved.minX == initial.minX - 33)
+  precondition(moved.minY + DockLayout.bottom == c.screen.frame.minY + 4)
+  c.dragTray(by: CGSize(width: -10000, height: -10000))
+  precondition(tray.frame.minX >= c.screen.visibleFrame.minX)
+  precondition(tray.frame.minY + DockLayout.panelInset + m.panelHeight <= c.screen.visibleFrame.maxY)
+  c.adjust()
+  precondition(tray.frame == moved)
+  m.room = room
+  tray.setFrame(original, display: true)
+  tray.alphaValue = 1
+  print("PASS dragging the capsule moves Tray without opening it, stays in bounds and restores position")
+
   // Keep focus acquisition and the synthetic click in one event turn. Waiting
   // while the panel is key lets a real click elsewhere dismiss it before the test.
   m.show()
