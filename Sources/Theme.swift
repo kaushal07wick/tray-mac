@@ -3,74 +3,155 @@ import SwiftUI
 enum TrayTheme: String, CaseIterable {
   case standard = "Default"
   case glacier = "Glacier"
+  case midnight = "Midnight"
+  case sunset = "Sunset"
+  case sage = "Sage"
+  case espresso = "Espresso"
 
   static let key = "trayTheme"
   static func read(_ preferences: UserDefaults) -> Self {
     preferences.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .standard
   }
-}
 
-private func rgb(_ hex: Int, _ opacity: Double = 1) -> Color {
-  Color(
-    red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255,
-    blue: Double(hex & 255) / 255, opacity: opacity)
-}
-
-private func vertical(_ colors: [Color]) -> LinearGradient {
-  LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
-}
-
-// Shared by the selected filter and both sizes of the floating capsule.
-struct GlacierGel: View {
-  static let ink = rgb(0x062446)
-  var body: some View {
-    GeometryReader { proxy in
-      let w = proxy.size.width
-      let h = proxy.size.height
-      let shape = Capsule()
-      ZStack(alignment: .top) {
-        vertical([0x0042ae, 0x0372fc, 0x0165e3, 0x008ffc, 0x4bdcff, 0xa5efff].map { rgb($0) })
-        LinearGradient(
-          colors: [rgb(0x001835, 0.15), .clear, .clear, rgb(0x001835, 0.15)],
-          startPoint: .leading, endPoint: .trailing)
-        Ellipse().fill(.white.opacity(0.4)).frame(width: w * 0.71, height: h * 0.19)
-          .blur(radius: h * 0.08).offset(y: h * 0.76)
-        Capsule().fill(vertical([.white.opacity(0.84), .white.opacity(0.31)]))
-          .frame(width: max(0, w - h * 0.36), height: h * 0.355).padding(.top, h * 0.06)
-        shape.strokeBorder(
-          vertical([.white.opacity(0.8), .white.opacity(0.12), .white.opacity(0.45)]),
-          lineWidth: 0.9)
-      }.clipShape(shape)
-        .overlay(shape.strokeBorder(rgb(0x002e91, 0.48), lineWidth: 0.55))
-    }.allowsHitTesting(false).accessibilityHidden(true)
+  var dark: Bool { self == .midnight || self == .espresso }
+  var ink: Color {
+    switch self {
+    case .standard: .black
+    case .glacier: rgb(0x082747)
+    case .midnight: rgb(0xeff5ff)
+    case .sunset: rgb(0x471f29)
+    case .sage: rgb(0x123b30)
+    case .espresso: rgb(0xfff5e7)
+    }
+  }
+  var accent: Color {
+    switch self {
+    case .standard: actionBlue
+    case .glacier: rgb(0x004784)
+    case .midnight: rgb(0x99cfff)
+    case .sunset: rgb(0x872a22)
+    case .sage: rgb(0x0d503c)
+    case .espresso: rgb(0xffca92)
+    }
+  }
+  fileprivate var panel: [Int] {
+    switch self {
+    case .standard: [0xfafafa, 0xeaeaec]
+    case .glacier: [0xeaf7ff, 0xafd9ff, 0xd2f4ff]
+    case .midnight: [0x203555, 0x131e33, 0x0a1222]
+    case .sunset: [0xfff1d9, 0xffd6c1, 0xffbec3]
+    case .sage: [0xeff8dd, 0xd3ead7, 0xb3dfcf]
+    case .espresso: [0x503828, 0x352622, 0x241b1a]
+    }
+  }
+  fileprivate var capsule: [Int] {
+    switch self {
+    case .standard: [0x242427, 0x121215]
+    case .glacier: [0xc9f0ff, 0x65beff, 0x1699ff, 0x74eaff]
+    case .midnight: [0x34537a, 0x172e50, 0x0d1a30]
+    case .sunset: [0xffe3aa, 0xffae83, 0xff91a1]
+    case .sage: [0xdcf6be, 0x9cdab7, 0x7acbb5]
+    case .espresso: [0x795032, 0x59382a, 0x33241e]
+    }
   }
 }
 
-struct GlacierPanel: View {
+private func rgb(_ hex: Int) -> Color {
+  Color(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255,
+        blue: Double(hex & 255) / 255)
+}
+
+private struct Texture: View {
+  let theme: TrayTheme
+  @Environment(\.colorSchemeContrast) private var contrast
+  var body: some View {
+    Canvas { context, size in
+      guard contrast != .increased else { return }
+      var path = Path()
+      switch theme {
+      case .standard: return
+      case .glacier:
+        for y in stride(from: CGFloat.zero, to: size.height, by: 3) {
+          path.addRect(CGRect(x: 0, y: y, width: size.width, height: 1))
+        }
+        context.fill(path, with: .color(rgb(0x13589e).opacity(0.052)))
+      case .midnight:
+        for row in 0...Int(size.height / 7) {
+          for x in stride(from: row.isMultiple(of: 2) ? CGFloat(2) : 5.5, to: size.width, by: 7) {
+            path.addEllipse(in: CGRect(x: x, y: CGFloat(row) * 7, width: 1.3, height: 1.3))
+          }
+        }
+        context.fill(path, with: .color(.white.opacity(0.13)))
+      case .sunset:
+        let center = CGPoint(x: size.width * 0.76, y: size.height * 1.08)
+        for r in stride(from: CGFloat(4), to: hypot(size.width, size.height) + 40, by: 6) {
+          path.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r))
+        }
+        context.stroke(path, with: .color(theme.accent.opacity(0.07)), lineWidth: 0.7)
+      case .sage:
+        for x in stride(from: -size.height, to: size.width, by: 6) {
+          path.move(to: CGPoint(x: x, y: 0))
+          path.addLine(to: CGPoint(x: x + size.height, y: size.height))
+          path.move(to: CGPoint(x: x, y: size.height))
+          path.addLine(to: CGPoint(x: x + size.height, y: 0))
+        }
+        context.stroke(path, with: .color(theme.ink.opacity(0.06)), lineWidth: 0.55)
+      case .espresso:
+        for x in stride(from: CGFloat(-16), to: size.width + 16, by: 4.5) {
+          let grain = min(size.height / 12, 14) * (0.8 + sin(x / 13))
+          path.move(to: CGPoint(x: x, y: 0))
+          path.addCurve(to: CGPoint(x: x, y: size.height),
+                        control1: CGPoint(x: x + grain, y: size.height * 0.34),
+                        control2: CGPoint(x: x - grain, y: size.height * 0.67))
+        }
+        context.stroke(path, with: .color(theme.accent.opacity(0.11)), lineWidth: 0.65)
+      }
+    }.allowsHitTesting(false)
+  }
+}
+
+struct ThemeCapsule: View {
+  let theme: TrayTheme
+  @Environment(\.accessibilityReduceTransparency) private var solid
+  @Environment(\.colorSchemeContrast) private var contrast
+  var body: some View {
+    let glacier = theme == .glacier
+    let shape = Capsule(style: .circular)
+    shape.fill(LinearGradient(colors: theme.capsule.map(rgb),
+      startPoint: glacier ? .top : .topLeading, endPoint: glacier ? .bottom : .bottomTrailing))
+      .opacity(theme == .standard && !solid && contrast != .increased ? 0.84 : 1)
+      .overlay { if !glacier { Texture(theme: theme) } }
+      .overlay(alignment: .top) {
+        if glacier {
+          shape.fill(LinearGradient(colors: [.white.opacity(0.78), .white.opacity(0.18)],
+            startPoint: .top, endPoint: .bottom)).frame(height: 15).padding(.horizontal, 7).padding(.top, 3)
+        }
+      }
+      .overlay(shape.strokeBorder(.white.opacity(glacier || contrast == .increased ? 0.75 : 0.34),
+                                  lineWidth: glacier || contrast == .increased ? 1 : 0.7))
+      .clipShape(shape)
+      .allowsHitTesting(false).accessibilityHidden(true)
+  }
+}
+
+struct ThemePanel: View {
+  let theme: TrayTheme
+  @Environment(\.accessibilityReduceTransparency) private var solid
+  @Environment(\.colorSchemeContrast) private var contrast
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-    ZStack(alignment: .top) {
-      vertical([0x7acaff, 0xaadeff, 0x84c7ff, 0xb1e7ff, 0x9ce5ff].map { rgb($0, 0.46) })
-      Canvas { context, size in
-        var lines = Path()
-        for y in stride(from: CGFloat.zero, to: size.height, by: 3) {
-          lines.addRect(CGRect(x: 0, y: y, width: size.width, height: 1))
-        }
-        context.fill(lines, with: .color(rgb(0x13589e, 0.052)))
-      }
-      LinearGradient(
-        colors: [rgb(0x002a79, 0.08), .clear, .clear, .clear, .clear, rgb(0x002a79, 0.08)],
-        startPoint: .leading, endPoint: .trailing)
-      RadialGradient(
-        colors: [rgb(0x9aefff, 0.3), .clear], center: UnitPoint(x: 0.46, y: 1.35),
-        startRadius: 155, endRadius: 287)
-      vertical([.white.opacity(0.48), .white.opacity(0.14), .clear]).frame(height: 66)
-      vertical([.clear, rgb(0x7be5ff, 0.25)]).frame(height: 14)
-        .frame(maxHeight: .infinity, alignment: .bottom)
-    }.clipShape(shape)
-      .glassEffect(.regular, in: shape)
-      .shadow(color: rgb(0x000e2c, 0.18), radius: 1, y: 1)
-      .shadow(color: rgb(0x000b24, 0.24), radius: 14, y: 7)
-      .allowsHitTesting(false).accessibilityHidden(true)
+    let opaque = solid || contrast == .increased
+    ZStack {
+      LinearGradient(colors: theme.panel.map(rgb), startPoint: .topLeading, endPoint: .bottomTrailing)
+        .opacity(opaque ? 1 : theme.dark ? 0.88 : theme == .standard ? 0.53 : 0.72)
+      Texture(theme: theme)
+    }
+    .clipShape(shape)
+    .glassEffect(opaque ? .identity : .regular, in: shape)
+    .overlay(shape.strokeBorder(
+      contrast == .increased ? theme.ink.opacity(0.6) : .white.opacity(theme.dark ? 0.18 : 0.5),
+      lineWidth: contrast == .increased ? 1 : 0.7))
+    .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+    .allowsHitTesting(false).accessibilityHidden(true)
   }
 }

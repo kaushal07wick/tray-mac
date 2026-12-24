@@ -1,6 +1,6 @@
 # Tray for Mac
 
-Keep Mac screenshots and AirDropped images handy. Copy or drag a whole batch at once.
+Keep screenshots, AirDropped images, screen recordings and recent files handy. Copy or drag a whole batch at once.
 
 [![Tray in the bottom-right corner of a Mac desktop, copying an AirDrop batch and dragging recent captures from the tray](docs/tray-tour.webp)](https://github.com/zachpogrob/tray-mac/raw/refs/heads/main/docs/tray-tour.mp4)
 
@@ -44,7 +44,11 @@ The command builds the new version, closes Tray, backs up the old app and reopen
 
 ## Using Tray
 
-Drag the capsule to move Tray, including down beside the Dock. Tray remembers its position. Click the capsule to reopen recent captures.
+Drag a new preview directly into another app. It appears above the capsule for 10 seconds by default. Hovering or dragging gives you more time. Click the capsule to reopen the Inbox, or drag the capsule itself to move Tray. Tray remembers its position.
+
+**Screenshots** shows all captures and imported images. **Files** lists recent files, folders, ZIPs, images and screen recordings from Downloads and your screenshot folder. Click a row to reveal it in Finder, drag to copy, or use the copy button. The × removes the link from Files and leaves the original alone. **AirDrop** shows just the images received by AirDrop.
+
+Drop images, files or folders onto the capsule or Inbox from Finder or another app. Tray can also receive image data, promised images and direct HTTPS image links from browsers. If a sign-in page or private email won’t share an attachment, use **Copy Image**, open Tray and press **⌘V**. You can also save the image and drag it from Finder.
 
 Hover over a thumbnail and click its circle to select it, then drag the whole selection or press ⌘C. Drag an AirDrop batch by its header.
 
@@ -52,13 +56,17 @@ Hover over a thumbnail and click its circle to select it, then drag the whole se
 - **Chose Later?** Click the stacked rectangles in the menu bar and choose **Set Up Tray…**.
 - **Missing a folder?** Check System Settings → Privacy & Security → Files & Folders → Tray. Retry from setup or choose **Check Folders Again** from the menu bar. You can continue with one available folder.
 - **Close Downloads After AirDrop** is optional and off by default. Turning it on requests permission to control Finder. You can decline and still collect, copy and drag images.
-- **Two screenshot previews?** Press ⌘⇧5, open Options and turn off Show Floating Thumbnail. You can turn it back on anytime.
+- **Two screenshot previews?** Press ⌘⇧5, open Options and turn off Show Floating Thumbnail. Tray watches saved files, so the system thumbnail may delay the preview. Use a folder as the capture destination. Clipboard-only captures can be pasted into the Inbox.
 
-The automatic tour uses sample images and leaves your clipboard alone. Click or press Escape to skip it. Use the menu bar to replay it, switch themes or change the 60-second preview timeout.
+The automatic tour uses sample images and leaves your clipboard alone. Click or press Escape to skip it. In the menu bar, use **Hide Preview After** to change the timeout and **Theme** to switch between Default, Glacier, Midnight, Sunset, Sage and Espresso.
 
 ## Files and privacy
 
-Tray looks for new images while it runs. It stores recent file references locally and leaves originals in place. Copy provides original image data and file URLs. Drag uses the original files. The receiving app decides how to handle them. Removing an item from Tray leaves the file on disk.
+Tray watches the top level of the screenshot folder and Downloads while running. Files starts with up to 30 recent items per folder and keeps up to 200 local bookmarks. Bookmarks can follow moves on the same disk. Deleting a file can invalidate its link. Folders, recordings and archives stay in their original locations.
+
+The image Inbox keeps full-resolution copies of screenshots, AirDropped images and imported images in `~/Library/Application Support/local.zach.ScreenshotTray/History` so you can move or delete the originals. The target is 200 images. Tray keeps batches together, including the newest batch even if it exceeds 200. Copy and drag use the original when unchanged and the saved copy otherwise. Dismissing a floating preview keeps the image in the Inbox. Removing it from the Inbox or aging out of history deletes Tray’s copy.
+
+Tray only fetches a remote image when you drop or paste it. Requests use a temporary session without browser cookies or saved login credentials.
 
 AirDrop detection uses transfer metadata and common iPhone filenames in Downloads. Transfers close together may merge, and slow batches can split.
 

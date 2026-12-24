@@ -8,7 +8,7 @@ enum PreviewDelay: Int, CaseIterable {
   case sixty = 60
   case never = 0
   static let key = "stickyPreviewDelay"
-  static let defaultDelay: PreviewDelay = .sixty
+  static let defaultDelay: PreviewDelay = .ten
   static func read(_ preferences: UserDefaults) -> PreviewDelay {
     guard let seconds = preferences.object(forKey: key) as? Int else { return defaultDelay }
     return PreviewDelay(rawValue: seconds) ?? defaultDelay
@@ -166,20 +166,21 @@ extension Controller {
   // One monotonic deadline, checked by the existing pointer tracker.
   // A completed interaction or replacement always gets a fresh interval.
   func checkIdle(hovering: Bool, now: CFTimeInterval = CACurrentMediaTime()) {
-    guard delay != .never, let batch = model.floating, !model.unfolded,
+    let batch = model.floating
+    guard delay != .never, batch != nil || model.floatingFile != nil, !model.unfolded,
       !hovering, !menuOpen, !GrabView.dragging, model.pressed == nil,
       preview == nil
     else {
       idleDeadline = nil
       return
     }
-    guard let due = idleDeadline, due.id == batch.id else {
-      idleDeadline = (batch.id, now + Double(delay.rawValue))
+    guard let due = idleDeadline, due.id == batch?.id else {
+      idleDeadline = (batch?.id, now + Double(delay.rawValue))
       return
     }
     if now >= due.time {
       idleDeadline = nil
-      model.tuckAway(batch.id)
+      if let batch { model.tuckAway(batch.id) } else { model.presentFile(nil) }
     }
   }
 }

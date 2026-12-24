@@ -27,7 +27,8 @@ fi
 if [[ ${1:-} == test ]]; then
   xcrun swiftc "${flags[@]}" Sources/Intake.swift Tests/Watch.swift -o "$build/watch"
   "$build/watch"
-  xcrun swiftc "${flags[@]}" -D TESTS Sources/*.swift Tests/Checks.swift Tests/Dismissal.swift Tests/Inbox.swift -o "$build/check"
+  xcrun swiftc "${flags[@]}" -D TESTS Sources/*.swift Tests/Checks.swift Tests/Dismissal.swift \
+    Tests/Inbox.swift Tests/History.swift Tests/ImageDrops.swift Tests/RecentFileChecks.swift -o "$build/check"
   "$build/check"
   exit 0
 fi

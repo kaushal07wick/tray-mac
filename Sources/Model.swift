@@ -12,19 +12,29 @@ enum DockLayout {
     x: size.width - trailing - width, y: size.height - bottom - height, width: width, height: height)
   static let collapseFrame = CGRect(x: frame.maxX - 104, y: frame.minY, width: 104, height: height)
   static let panelInset = bottom + height + 11
+  static let fileFrame = CGRect(x: frame.maxX - 188, y: frame.minY - 130, width: 188, height: 116)
 }
 enum InboxLayout {
   static let macWidth: CGFloat = 162
   static let macGap: CGFloat = 10
   static let rowWidth = macWidth * 2 + macGap
 }
+enum InboxTab: String, CaseIterable {
+  case screenshots = "Screenshots"
+  case files = "Files"
+  case airDrop = "AirDrop"
+}
 let timeScale: Double = 1
 let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
 @MainActor final class Model: ObservableObject {
 
   @Published var demonstratingDrag = false
+  @Published var acceptingDrop = false
   @Published var theme: TrayTheme = .standard
   var history: History?
+  func saveHistory() {
+    history?.save(groups, preserving: host?.blocked ?? [])
+  }
   private var serial = 0
   @Published var copiedIDs = [Int]()
   @Published var notice: String?
@@ -38,7 +48,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       if !Task.isCancelled { notice = nil }
     }
   }
-  var hidden: Int { chosen.filter { filter != 0 && (filter == 2) != $0.phone }.count }
+  var hidden: Int { filter == .airDrop ? chosen.filter { !$0.phone }.count : 0 }
   func confirmed(_ items: [Shot]) -> Bool { !items.isEmpty && copiedIDs == items.map(\.id) }
   private func makeGroups(_ items: [Incoming], phone: Bool, receivedAt: Date?) -> [Batch] {
     let shots = items.map { item -> Shot in
@@ -52,7 +62,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     return shots.map { Batch(id: $0.id, phone: false, shots: [$0], receivedAt: receivedAt) }
   }
   func restore(_ records: [([Incoming], Bool, Date?)]) {
-    let active = Set(all.map { $0.file.url })
+    let active = Set(all.map { $0.stored.url })
     for (items, phone, receivedAt) in records {
       let valid = items.filter { !active.contains($0.file.url) && $0.file.current }
       groups.append(contentsOf: makeGroups(valid, phone: phone, receivedAt: receivedAt))
@@ -61,21 +71,25 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   }
   private func trim() {
     var kept = 0
-    groups = groups.prefix { batch in
+    let retained = groups.prefix { batch in
       let keep = kept == 0 || kept + batch.shots.count <= History.limit
       kept += batch.shots.count
       return keep
-    }.map { $0 }
+    }
+    for batch in groups.dropFirst(retained.count) {
+      for shot in batch.shots { history?.discard(shot.stored) }
+    }
+    groups = Array(retained)
     validateExpansion()
     selected.formIntersection(all.map(\.id))
     updateRangePreview()
   }
-  func receive(_ items: [Incoming], phone: Bool, at now: Date = Date()) {
+  func receive(_ items: [Incoming], phone: Bool, at now: Date = Date(), manual: Bool = false) {
     // Intake delivers Mac captures individually. If several arrive together, the last wins.
     let arrivals = makeGroups(phone ? items : Array(items.reversed()), phone: phone, receivedAt: now)
     guard let newest = arrivals.first else { return }
     let replaced = Set(items.map { $0.file.url })
-    let old = all.filter { replaced.contains($0.file.url) }
+    let old = all.filter { replaced.contains($0.stored.url) }
     if !old.isEmpty { dismiss(old) }
     if let previous = floating { sendToPill(previous, replacing: true) }
     withAnimation(flow) {
@@ -84,17 +98,20 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       trim()
       if host?.trayHidden != true { announce(newest) }
     }
-    history?.save(groups)
+    saveHistory()
     // Only live arrivals copy. Restored history and tutorial samples stay off the clipboard.
-    if autoCopy { write(newest.shots, to: clipboard, automatic: true) }
+    if autoCopy && !manual { write(newest.shots, to: clipboard, automatic: true) }
   }
   @Published var groups: [Batch] = []
   @Published var mode = 0 {  // 0 compact, 2 Inbox
     didSet { if oldValue != mode { host?.syncDismissalMonitoring() } }
   }
   @Published var pressed: Int? = nil
-  @Published var filter = 0 {
-    didSet { if oldValue != filter { expandedBatchID = nil } }
+  @Published var filter = InboxTab.screenshots {
+    didSet {
+      if oldValue != filter { expandedBatchID = nil }
+      if filter == .files { cancelSelection() }
+    }
   }
   @Published private(set) var expandedBatchID: Int?
   private func validateExpansion() {
@@ -147,15 +164,17 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   }
   func tileSize(_ shot: Shot, count: Int) -> CGSize {
     let r = ratio(shot)
-    let limitW: CGFloat = shot.phone ? 92 : count > 1 ? InboxLayout.macWidth : (r > 2.2 ? 321 : 277)
+    let single: CGFloat = expandedBatchID != nil ? 182 : (r > 2.2 ? 321 : 277)
+    let limitW: CGFloat = shot.phone ? 92 : count > 1 ? InboxLayout.macWidth : single
     let limitH: CGFloat = shot.phone ? 181 : (r < 0.85 ? 209 : 177)
     let height = min(limitH, limitW / r)
     return CGSize(width: max(72, height * r), height: max(78, height))
   }
   // Keep the intake boundary for AirDrops even if two transfers arrive back to back.
   var lines: [Batch] {
+    if filter == .files { return [] }
     var result = [Batch]()
-    for group in groups where filter == 0 || (filter == 2) == group.phone {
+    for group in groups where filter == .screenshots || group.phone {
       if !group.phone, let last = result.last, !last.phone, last.shots.count == 1,
         ratio(group.shots[0]) <= 2.2, ratio(last.shots[0]) <= 2.2
       {
@@ -215,6 +234,18 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     }
   }
   @Published var latestID: Int?
+  @Published var latestFile: URL?
+  var floatingFile: URL? { mode == 0 ? latestFile : nil }
+  func presentFile(_ url: URL?) {
+    withAnimation(flow) {
+      if url != nil {
+        latestID = nil
+        unfolded = false
+        hot = nil
+      }
+      latestFile = url
+    }
+  }
   @Published var spreadID: Int?
   private var settle: Task<Void, Never>?
   private var tuck: Task<Void, Never>?
@@ -237,6 +268,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     return CGRect(x: x, y: dock.minY - 14 - height, width: w, height: height)
   }
   func announce(_ b: Batch) {
+    latestFile = nil
     settle?.cancel()
     tuck?.cancel()
     hoverAfter = 0
@@ -276,7 +308,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     }
     tuck?.cancel()
     tuck = Task { @MainActor in
-      try? await Task.sleep(for: .milliseconds(290))
+      try? await Task.sleep(for: .milliseconds(700))
       if !Task.isCancelled { tuckAway(b.id) }
     }
   }
@@ -319,6 +351,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   func hit(_ p: CGPoint) -> Bool {
     if let bar = stackBar, Capsule().path(in: bar).contains(p) { return true }
     if Capsule().path(in: dockFrame).contains(p) { return true }
+    if floatingFile != nil && DockLayout.fileFrame.contains(p) { return true }
     if let b = floating {
       if alternative {
         return grid(b).contains(p) || collapseRect(b).contains(p)
@@ -339,12 +372,15 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     return false
   }
   var panelHeight: CGFloat { min(470, room - 110) }
-  func show(_ source: Int = 0) {
+  func show(_ source: InboxTab = .screenshots) {
     host?.closePreview()
     withAnimation(flow) {
       filter = source
-      if unfolded, let b = pending, source == 0 || (source == 2) == b.phone {
+      if source != .files, unfolded, let b = pending {
         expandedBatchID = b.id
+      } else if panelHeight >= 446, let batch = lines.prefix(2).first(where: { $0.isBatch }),
+        batch.shots.count <= 3 {
+        expandedBatchID = batch.id
       }
       mode = 2
       hot = nil
@@ -359,7 +395,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       }
       mode = 0
       expandedBatchID = nil
-      filter = 0
+      filter = .screenshots
       hot = nil
       cancelSelection()
     }
@@ -377,11 +413,14 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       validateExpansion()
       selected.subtract(gone)
       updateRangePreview()
-      history?.save(groups)
+      saveHistory()
+      for item in items { history?.discard(item.stored) }
       if pending == nil { latestID = nil }
       if (pending?.shots.count ?? 0) < 2 { unfolded = false }
-      if lines.isEmpty { filter = 0 }
-      if groups.isEmpty { fold() }
+      if filter != .files {
+        if lines.isEmpty { filter = .screenshots }
+        if groups.isEmpty { fold() }
+      }
     }
   }
   private var anchor: Int?

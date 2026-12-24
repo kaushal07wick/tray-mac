@@ -63,13 +63,19 @@ enum Transfer {
 
 struct Shot: Identifiable {
   let id: Int
-  let file: Original
+  let stored: Original
+  let source: Original?
+  var file: Original {
+    if let source, source.current { return source }
+    return stored
+  }
   let preview: NSImage
   let phone: Bool
   init(_ incoming: Incoming, id: Int, phone: Bool) {
     self.id = id
     self.phone = phone
-    file = incoming.file
+    stored = incoming.file
+    source = incoming.source
     preview = NSImage(cgImage: incoming.image, size: .zero)
   }
 }
@@ -78,23 +84,79 @@ struct History {
     let phone: Bool
     let files: [Original]
     var receivedAt: Date?
+    var sources: [Original?]?
   }
   let defaults: UserDefaults
+  let directory: URL
   static let key = "history.v1"
   static let limit = 200
-  func save(_ groups: [Batch]) {
-    let records = groups.map {
-      Record(phone: $0.phone, files: $0.shots.map(\.file), receivedAt: $0.receivedAt)
+
+  private func owns(_ file: Original) -> Bool {
+    let parent = file.url.deletingLastPathComponent()
+    guard file.url.isFileURL, UUID(uuidString: parent.lastPathComponent) != nil,
+      parent.deletingLastPathComponent().path == directory.path else { return false }
+    // Never follow a replaced snapshot folder into a user's workspace.
+    var info = stat()
+    return lstat(parent.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
+  }
+  func discard(_ file: Original) {
+    guard owns(file), file.current else { return }
+    if unlink(file.url.path) == 0 { rmdir(file.url.deletingLastPathComponent().path) }
+  }
+  // A private directory per image preserves its filename, even for repeated drops.
+  func store(name: String, write: (URL) throws -> Void) -> Original? {
+    guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else { return nil }
+    let folder = directory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    let url = folder.appending(component: name)
+    do {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                               attributes: [.posixPermissions: 0o700])
+      try write(url)
+      guard let file = Original(url) else { throw CocoaError(.fileReadUnknown) }
+      return file
+    } catch {
+      try? FileManager.default.removeItem(at: folder)
+      return nil
+    }
+  }
+  func keep(_ item: Incoming) -> Incoming {
+    let file = item.file
+    guard !owns(file), file.current, let copy = store(name: file.url.lastPathComponent, write: {
+      try FileManager.default.copyItem(at: file.url, to: $0)
+      guard file.current else { throw CocoaError(.fileReadUnknown) }
+    }) else { return item }
+    return Incoming(file: copy, image: item.image, source: file)
+  }
+  private var records: [Record] {
+    guard let data = defaults.data(forKey: Self.key) else { return [] }
+    return (try? JSONDecoder().decode([Record].self, from: data)) ?? []
+  }
+  func save(_ groups: [Batch], preserving blocked: Set<URL> = []) {
+    var records = groups.map {
+      Record(phone: $0.phone, files: $0.shots.map(\.stored), receivedAt: $0.receivedAt,
+             sources: $0.shots.map(\.source))
+    }
+    // Keep inaccessible legacy references while migrating the folders we can read.
+    if !blocked.isEmpty {
+      let active = Set(groups.flatMap { $0.shots.map { $0.source ?? $0.stored } })
+      for record in self.records {
+        let files = record.files.filter { blocked.contains($0.url.deletingLastPathComponent()) && !active.contains($0) }
+        if !files.isEmpty {
+          records.append(Record(phone: record.phone, files: files, receivedAt: record.receivedAt))
+        }
+      }
     }
     if let data = try? JSONEncoder().encode(records) { defaults.set(data, forKey: Self.key) }
   }
   func restore() -> [([Incoming], Bool, Date?)] {
-    guard let data = defaults.data(forKey: Self.key),
-      let records = try? JSONDecoder().decode([Record].self, from: data)
-    else { return [] }
     return records.compactMap { record in
-      let items = record.files.compactMap { file in
-        file.thumbnail().map { Incoming(file: file, image: $0) }
+      let items = record.files.enumerated().compactMap { index, file -> Incoming? in
+        let source = record.sources.flatMap { $0.indices.contains(index) ? $0[index] : nil }
+        if let image = file.thumbnail() {
+          return keep(Incoming(file: file, image: image, source: source))
+        }
+        guard let source, let image = source.thumbnail() else { return nil }
+        return keep(Incoming(file: source, image: image))
       }
       return items.isEmpty ? nil : (items, record.phone, record.receivedAt)
     }

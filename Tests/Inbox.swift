@@ -99,13 +99,89 @@ import SwiftUI
   click(CGPoint(x: dock.midX, y: size.height - dock.midY))
   await settle()
   precondition(m.mode == 0)
-  let history = History(defaults: pref)
+  let history = History(defaults: pref, directory: root.appending(path: "History"))
   controller.preferences = pref
   let time = Date().addingTimeInterval(-60)
   func macShot(_ n: Int, _ seconds: Double) {
     m.receive([macFixture[n]], phone: false, at: time.addingTimeInterval(seconds))
   }
   m.history = history
+  let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().appending(path: "Resources")
+  let tour = WelcomeTour(folders: .standard, theme: .standard, delay: .sixty, resources: resources)
+  m.receive(tour.phones, phone: true)
+  m.receive([tour.mac!], phone: false)
+  m.show()
+  precondition(m.expandedBatchID == m.groups[1].id && m.lines.count == 2)
+  precondition(InboxTab.allCases.map(\.rawValue) == ["Screenshots", "Files", "AirDrop"])
+  await settle()
+  let themes = controller.trayMenu().item(withTitle: "Theme")!.submenu!
+  precondition(themes.items.map(\.title) == ["Default", "Glacier", "Midnight", "Sunset", "Sage", "Espresso"])
+  for item in themes.items.reversed() {
+    themes.performActionForItem(at: themes.index(of: item))
+    precondition(TrayTheme.read(pref) == m.theme && item.title == m.theme.rawValue)
+    precondition(themes.items.filter { $0.state == .on } == [item])
+    await settle("theme-" + item.title)
+    precondition(m.expandedBatchID == m.groups[1].id && m.all.count == 4)
+  }
+  m.dismiss(m.all)
+  await settle()
+  print("PASS six themes, saved choice, tour layout and three-image AirDrop")
+  controller.tray = window
+  m.host = controller
+  let recording = root.appending(path: "Screen Recording 2026-12-24 at 7.15.00 PM.mov")
+  let archive = root.appending(path: "Design resources.zip")
+  for file in [recording, archive] { try Data("fixture".utf8).write(to: file) }
+  controller.filesArrived([recording, archive, root, macFixture[1].file.url])
+  await settle("recording")
+  let card = tree(view).compactMap { $0 as? GrabView }.first { $0.fileURL != nil }!
+  precondition(card.fileURL?.lastPathComponent == recording.lastPathComponent)
+  let cardPoint = center(card)
+  precondition(m.hit(CGPoint(x: cardPoint.x, y: size.height - cardPoint.y)))
+  card.didDrop?([])
+  controller.checkIdle(hovering: false, now: 1)
+  controller.checkIdle(hovering: true, now: 5)
+  controller.checkIdle(hovering: false, now: 6)
+  controller.checkIdle(hovering: false, now: 15.99)
+  precondition(m.floatingFile != nil)
+  controller.checkIdle(hovering: false, now: 16)
+  precondition(m.floatingFile == nil && controller.recentFiles.urls.count == 4)
+  controller.filesArrived([archive])
+  await settle("zip")
+  let zipCard = tree(view).compactMap { $0 as? GrabView }.first { $0.fileURL == m.floatingFile && $0.fileURL != nil }!
+  zipCard.didDrop?(.copy)
+  precondition(m.floatingFile == nil)
+  m.show()
+  await settle()
+  click(CGPoint(x: dock.maxX - 360 + 144, y: DockLayout.panelInset + m.panelHeight - 30))
+  await settle("files")
+  precondition(m.filter == .files && m.lines.isEmpty)
+  let fileRows = tree(view).compactMap { $0 as? GrabView }.filter { $0.fileURL != nil && $0.bounds.height <= 49 }
+  precondition(fileRows.count == 4)
+  for row in fileRows {
+    let drag = GrabView.dragItems([], bounds: row.bounds, fileURL: row.fileURL)
+    precondition(drag.count == 1 && drag[0].item as? URL == row.fileURL)
+  }
+  let firstRow = fileRows.first { $0.fileURL?.lastPathComponent == recording.lastPathComponent }!
+  click(CGPoint(x: dock.maxX - 56, y: center(firstRow).y))
+  precondition(board.string(forType: .fileURL) == firstRow.fileURL?.absoluteString)
+  click(CGPoint(x: dock.maxX - 28, y: center(firstRow).y))
+  precondition(controller.recentFiles.urls.count == 3 && FileManager.default.fileExists(atPath: recording.path))
+  controller.arrived([macFixture[0]], phone: false)
+  await settle("direct-drag")
+  precondition(m.mode == 0 && m.floating?.shots.first?.file == macFixture[0].file)
+  let floating = m.floating!
+  let grip = grabs(floating).first { $0.showHand }!
+  precondition(center(grip).y > size.height - dock.minY)
+  try verifyDrag(grip, floating.shots)
+  grip.didDrop?([])
+  precondition(m.floating != nil)
+  grip.didDrop?(.copy)
+  precondition(m.floating == nil && m.all.count == 1)
+  m.dismiss(m.all)
+  m.host = nil
+  await settle()
+  print("PASS Files tab, movie, ZIP and folder drags, 10-second timeout, copy, removal and direct screenshot drag")
   func checkAutoCopy() async throws {
     let before = board.changeCount
     m.receive([files[0]], phone: true)
@@ -198,7 +274,7 @@ import SwiftUI
   precondition(restoredMac.all.map(\.file) == newestFirst + legacyDrop.files)
   precondition(restoredMac.groups.prefix(4).allSatisfy { $0.receivedAt == time })
   precondition(restoredMac.pending == nil)
-  m.show(1)
+  m.show()
   await settle("mac-retakes")
   precondition(m.lines.count == 2 && m.lines.allSatisfy { !$0.isBatch && $0.shots.count == 2 })
   let newest = m.all[0], oldest = m.all[3]
@@ -317,13 +393,13 @@ import SwiftUI
   click(places[0], .shift)
   click(places[3], .shift)
   precondition(m.chosen.map(\.id) == six.shots.prefix(4).map(\.id))
-  m.filter = 1
-  m.select(mac, extending: true)
-  precondition(m.hidden == 4 && m.selected.count == 5)
+  m.select(mac)
+  m.filter = .airDrop
+  precondition(m.hidden == 1 && m.selected.count == 5)
   m.clearSelection()
+  m.filter = .screenshots
   m.select(macPair.shots[1], extending: true)
   precondition(m.chosen.map(\.id) == [macPair.shots[1].id])
-  m.filter = 0
   m.cancelSelection()
   await settle()
   print("PASS Shift-click across sources, shrink, Clear only selection and select again")
@@ -363,7 +439,7 @@ import SwiftUI
   checkAlignment(six, columns: 3, macEdges: macEdges)
   print("PASS six-wide strip and both expanded rows align to paired Mac screenshots")
   // Switch tabs independently of removing the two temporary Mac files.
-  m.filter = 2
+  m.filter = .airDrop
   await settle()
   m.dismiss(macPair.shots)
   let three = m.groups[1]
@@ -398,9 +474,9 @@ import SwiftUI
   disclosure(six)
   await settle("switch")
   precondition(m.expandedBatchID == six.id && grabs(six).filter({ $0.shots.count == 1 }).count == 6)
-  m.filter = 1
+  m.filter = .files
   precondition(m.lines.isEmpty && m.expandedBatchID == nil)
-  m.filter = 0
+  m.filter = .screenshots
   m.receive(Array(files[11...]), phone: true)
   let eight = m.groups[0]
   await settle("overflow")

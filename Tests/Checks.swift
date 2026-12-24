@@ -106,6 +106,9 @@ import UniformTypeIdentifiers
       pref.removePersistentDomain(forName: suite)
       try? FileManager.default.removeItem(at: root)
     }
+    try await checkHistory(root: root, board: board)
+    try checkRecentFiles(root: root)
+    try await checkImageDrops(root: root, board: board)
     try await checkInbox(root: root, board: board, pref: pref)
     if ProcessInfo.processInfo.environment["TRAY_INBOX_ONLY"] == "1" { return }
     let mac = try fixture(root.appendingPathComponent("Screenshot – A.png"), 3456, 2234, 1)
@@ -134,7 +137,7 @@ import UniformTypeIdentifiers
         .appendingPathComponent(name + ".png")
       try! rep.representation(using: .png, properties: [:])!.write(to: out)
     }
-    let history = History(defaults: pref)
+    let history = History(defaults: pref, directory: root.appending(path: "History"))
     m.history = history
     m.receive([mac], phone: false)
     try await Task.sleep(for: .milliseconds(350))
@@ -178,9 +181,9 @@ import UniformTypeIdentifiers
     m.pick(group[1])
     m.pick(group[2])
     precondition(!m.confirmed(m.chosen))
-    m.filter = 1
     m.pick(single[0])
-    precondition(m.hidden == 2)
+    m.filter = .airDrop
+    precondition(m.hidden == 1)
     await snap("mixed")
     m.copy(m.chosen, board: board)
     try await Task.sleep(for: .milliseconds(300))
@@ -217,24 +220,24 @@ import UniformTypeIdentifiers
     let next = Model()
     next.restore(history.restore())
     precondition(next.all.map(\.file) == m.all.map(\.file))
-    precondition(c.delay == .sixty && PreviewDelay.read(pref) == .sixty)
+    precondition(c.delay == .ten && PreviewDelay.read(pref) == .ten)
     let timerMenu = c.trayMenu().item(withTitle: "Hide Preview After")!.submenu!
-    precondition(timerMenu.items.map(\.title) == ["10 Seconds", "30 Seconds", "60 Seconds (Default)", "Never"])
-    precondition(timerMenu.items.filter { $0.state == .on }.map(\.tag) == [60])
+    precondition(timerMenu.items.map(\.title) == ["10 Seconds (Default)", "30 Seconds", "60 Seconds", "Never"])
+    precondition(timerMenu.items.filter { $0.state == .on }.map(\.tag) == [10])
     for option in PreviewDelay.allCases {
       pref.set(option.rawValue, forKey: PreviewDelay.key)
       precondition(PreviewDelay.read(pref) == option)
     }
     pref.set(-1, forKey: PreviewDelay.key)
-    precondition(PreviewDelay.read(pref) == .sixty)
+    precondition(PreviewDelay.read(pref) == .ten)
     pref.removeObject(forKey: PreviewDelay.key)
-    print("PASS fresh 60-second default, menu label, saved delays and invalid value fallback")
+    print("PASS fresh 10-second default, menu label, saved delays and invalid value fallback")
     c.checkIdle(hovering: false, now: 1)
     c.checkIdle(hovering: true, now: 32)
     c.checkIdle(hovering: false, now: 34)
-    c.checkIdle(hovering: false, now: 93.99)
+    c.checkIdle(hovering: false, now: 43.99)
     precondition(m.floating != nil)
-    c.checkIdle(hovering: false, now: 94)
+    c.checkIdle(hovering: false, now: 44)
     precondition(m.floating == nil && m.all.count == 10)
     let change = board.changeCount
     m.copy(group, board: board)

@@ -52,8 +52,8 @@ struct Actions: View {
     ZStack(alignment: .topLeading) {
       ZStack {
         if checked {
-          Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).transition(
-            .opacity)
+          Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold))
+            .transition(m.reduced ? .opacity : .scale(scale: 0.73).combined(with: .opacity))
         } else {
           HStack(spacing: compactBatch ? 3 : narrow ? 3.5 : 5) {
             Image(systemName: "square.on.square")
@@ -69,7 +69,7 @@ struct Actions: View {
       .foregroundStyle(Color.black.opacity(0.86))
       .frame(
         width: compactBatch ? min(width - 6, items.count > 9 ? 73 : 67) : actionWidth,
-        height: compactBatch ? 29 : actionHeight
+        height: compactBatch ? 26 : actionHeight
       )
       .background(.white.opacity(0.91), in: .capsule)
       .glassEffect(.regular, in: .capsule)
@@ -185,7 +185,6 @@ struct Thumb: View {
   let w: CGFloat
   let h: CGFloat
   var filmstrip = false
-  var source: Int = 0
   var sticky: Int? = nil
   var shot: Shot { items[0] }
   var selected: Bool { m.selected.contains(shot.id) }
@@ -194,26 +193,16 @@ struct Thumb: View {
     ZStack {
       ShotSurface(
         image: shot.preview, w: w, h: h, radius: shot.phone ? min(10, h * 0.056) : 9, active: active,
-        floating: source != 0, selected: m.highlighted(shot))
+        floating: sticky != nil, selected: m.highlighted(shot))
       let payload = selected ? m.chosen : items
-      Grab(shots: payload, drop: { m.dropped(payload, $0) },
-        modifiedClick: source == 0 ? { m.select(shot, extending: $0) } : nil
+      Grab(shots: payload, showHand: sticky != nil, drop: { m.dropped(payload, $0) },
+        modifiedClick: sticky == nil ? { m.select(shot, extending: $0) } : nil
       ) {
-        if source == 3 {
-          if items.count > 1 { m.toggleSpread() } else { m.host?.show(shot) }
-        } else if source == 0 {
-          m.pick(shot)
-        } else {
-          m.show(source)
-        }
+        if sticky == nil { m.pick(shot) } else { m.host?.show(shot) }
       }.accessibilityLabel(
-        source == 3
-          ? (items.count > 1 ? "Open latest AirDrop" : "Preview latest screenshot")
-          : source == 0
-            ? (shot.phone ? "iPhone screenshot" : "Mac screenshot")
-            : (source == 1 ? "Browse Mac" : "Browse AirDrop"))
+        sticky == nil ? (shot.phone ? "iPhone screenshot" : "Mac screenshot") : "Drag or preview latest screenshot")
       if active && !filmstrip { Actions(m: m, items: items, width: w, height: h, sticky: sticky) }
-      if source == 0 { SelectionDot(m: m, shot: shot, w: w, h: h) }
+      if sticky == nil { SelectionDot(m: m, shot: shot, w: w, h: h) }
     }.frame(width: w, height: h).contentShape(Rectangle())
       .onHover { inside in
         withAnimation(m.small) {
@@ -236,7 +225,7 @@ private struct SelectionBar: View {
               withAnimation(m.small) { m.clearSelection() }
             } label: {
               Text("Clear").font(.system(size: 13, weight: .medium))
-                .foregroundStyle(actionBlue).frame(width: 48, height: 26).contentShape(Rectangle())
+                .foregroundStyle(m.theme.accent).frame(width: 48, height: 26).contentShape(Rectangle())
             }.buttonStyle(Tactile()).accessibilityLabel("Clear selection").help("Deselect all")
           }
         }
@@ -265,27 +254,20 @@ private struct SelectionBar: View {
 
 struct Gallery: View {
   @ObservedObject var m: Model
-  private var glacier: Bool { m.theme == .glacier }
-  func tab(_ title: String, _ source: Int) -> some View {
+  func tab(_ source: InboxTab) -> some View {
     Button {
       withAnimation(m.small) {
         m.filter = source
         m.hot = nil
       }
     } label: {
-      Text(title).font(.system(size: 12.5, weight: m.filter == source ? .semibold : .medium))
-        .padding(.horizontal, 12).frame(height: 27).foregroundStyle(
-          glacier ? GlacierGel.ink : .black.opacity(m.filter == source ? 0.88 : 0.72)
-        )
-        .shadow(color: glacier ? .white.opacity(0.6) : .clear, radius: 0.4, y: 0.6)
+      Text(source.rawValue).font(.system(size: 12.5, weight: m.filter == source ? .semibold : .medium))
+        .padding(.horizontal, 10).frame(height: 27)
+        .foregroundStyle(m.theme.ink.opacity(m.filter == source ? 1 : 0.8))
         .background {
-          if glacier {
-            if m.filter == source {
-              GlacierGel().compositingGroup().shadow(color: .black.opacity(0.25), radius: 0.75, y: 0.5)
-            }
-          } else {
-            Capsule().fill(.white.opacity(m.filter == source ? 0.70 : 0))
-              .overlay(Capsule().strokeBorder(.white.opacity(m.filter == source ? 0.55 : 0), lineWidth: 0.6))
+          if m.filter == source {
+            Capsule(style: .circular).fill(.white.opacity(m.theme.dark ? 0.18 : 0.78))
+              .shadow(color: .black.opacity(0.06), radius: 1, y: 1)
           }
         }
     }.buttonStyle(Tactile())
@@ -302,18 +284,9 @@ struct Gallery: View {
     VStack(spacing: 0) {
       HStack(spacing: 6) {
         HStack(spacing: 0) {
-          tab("All", 0)
-          tab("Mac", 1)
-          tab("AirDrop", 2)
+          ForEach(InboxTab.allCases, id: \.self) { tab($0) }
         }.padding(2.5)
-          .background(glacier ? GlacierGel.ink.opacity(0.105) : .black.opacity(0.033), in: Capsule())
-          .overlay {
-            if glacier {
-              Capsule().strokeBorder(
-                LinearGradient(colors: [.black.opacity(0.39), .white.opacity(0.29)],
-                  startPoint: .top, endPoint: .bottom), lineWidth: 0.65).allowsHitTesting(false)
-            }
-          }
+          .background(.black.opacity(m.theme.dark ? 0.22 : 0.055), in: Capsule())
         Spacer()
         Button {
           withAnimation(m.small) {
@@ -325,15 +298,17 @@ struct Gallery: View {
             }
           }
         } label: {
-          Text(m.choosing ? "Done" : "Select").font(.system(size: 13, weight: glacier ? .semibold : .medium))
-            .foregroundStyle(
-              m.choosing ? Color(red: 0.01, green: 0.20, blue: 0.53) : (glacier ? GlacierGel.ink : .black.opacity(0.78))
-            ).padding(.horizontal, 5).frame(height: 29)
+          Text(m.choosing ? "Done" : "Select").font(.system(size: 13, weight: .medium))
+            .foregroundStyle(m.choosing ? m.theme.accent : m.theme.ink.opacity(0.88))
+            .padding(.horizontal, 5).frame(height: 29)
         }.buttonStyle(Tactile())
+          .opacity(m.filter == .files ? 0 : 1).disabled(m.filter == .files).accessibilityHidden(m.filter == .files)
       }.padding(.horizontal, 19).frame(height: 59)
       let rows = m.lines
-      if rows.isEmpty {
-        Text("No screenshots yet").font(.system(size: 14)).foregroundStyle(.secondary).frame(
+      if m.filter == .files, let files = m.host?.recentFiles {
+        RecentList(files: files, m: m)
+      } else if rows.isEmpty {
+        Text("Drop images here").font(.system(size: 14)).foregroundStyle(.secondary).frame(
           maxWidth: .infinity, maxHeight: .infinity)
       } else {
         ScrollViewReader { reader in
@@ -371,8 +346,14 @@ struct Gallery: View {
         SelectionBar(m: m).padding(.leading, 21).padding(.trailing, 13).frame(height: 43)
       }
     }.frame(width: 360, height: m.panelHeight)
-      .glassEffect(glacier ? .identity : .regular, in: .rect(cornerRadius: 26))
-      .background { if glacier { GlacierPanel() } }
+      .background { ThemePanel(theme: m.theme) }
+      .overlay {
+        if m.acceptingDrop {
+          RoundedRectangle(cornerRadius: 26).strokeBorder(Color.accentColor, lineWidth: 2)
+            .allowsHitTesting(false)
+        }
+      }
+      .environment(\.colorScheme, m.theme.dark ? .dark : .light)
   }
 }
 private struct Miniatures: View {
@@ -722,6 +703,15 @@ struct RecentLayer: View {
   @ObservedObject var m: Model
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
+      if let url = m.floatingFile {
+        let rect = DockLayout.fileFrame
+        FloatingFile(url: url, m: m) {
+          if m.latestFile == url { m.presentFile(nil) }
+        }
+        .padding(.bottom, size.height - rect.maxY)
+        .id(url)
+        .transition(m.reduced ? .opacity : .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity))
+      }
       if let e = m.departing {
         ReturnFlight(
           kind: m.fanStyle, event: e, rect: m.stickyRect(e.batch),
@@ -741,7 +731,7 @@ struct RecentLayer: View {
           if b.shots.count > 1 {
             Deck(m: m, batch: b, travel: m.unfolded ? 1 : 0)
           } else {
-            Thumb(m: m, items: b.shots, w: r.width, h: r.height, source: 3, sticky: b.id)
+            Thumb(m: m, items: b.shots, w: r.width, h: r.height, sticky: b.id)
           }
         }
         .overlay {
@@ -763,17 +753,14 @@ struct RecentLayer: View {
 }
 private struct CapsulePress: ButtonStyle {
   let reduceMotion: Bool
-  let glacier: Bool
+  let theme: TrayTheme
   func makeBody(configuration: Configuration) -> some View {
     let down = configuration.isPressed
     return configuration.label
-      .glassEffect(glacier ? .identity : .regular.interactive(), in: .capsule)
       .background {
-        if glacier {
-          GlacierGel().compositingGroup()
-            .shadow(color: .black.opacity(0.27), radius: 1, y: 1)
-            .shadow(color: .black.opacity(0.24), radius: 6, y: 3)
-        }
+        ThemeCapsule(theme: theme)
+          .glassEffect(theme == .standard ? .regular.interactive() : .identity, in: .capsule)
+          .shadow(color: .black.opacity(0.24), radius: 6, y: 3)
       }
       .environment(\.colorScheme, .dark)
       .scaleEffect(down && !reduceMotion ? 0.98 : 1)
@@ -788,7 +775,6 @@ private struct CapsulePress: ButtonStyle {
 private struct DockControl: View {
   @State private var hovered = false
   @ObservedObject var m: Model
-  private var glacier: Bool { m.theme == .glacier }
   private var labelSwap: AnyTransition {
     .asymmetric(
       insertion: .opacity.animation(.easeOut(duration: 0.09).delay(0.02)),
@@ -808,20 +794,18 @@ private struct DockControl: View {
             }
           }.transition(labelSwap)
         } else {
-          Text("Collapse").font(.system(size: 12.5, weight: glacier ? .semibold : .medium)).transition(labelSwap)
+          Text("Collapse").font(.system(size: 12.5, weight: .medium)).transition(labelSwap)
         }
         Image(systemName: "chevron.up").font(.system(size: 9.5, weight: .semibold))
-          .foregroundStyle(glacier ? GlacierGel.ink : .white)
-          .shadow(color: glacier ? .white.opacity(0.65) : .black.opacity(0.42), radius: 0.8, y: 0.5)
           .rotationEffect(.degrees(m.mode == 0 ? 0 : 180))
       }.frame(width: m.dockFrame.width, height: m.dockFrame.height)
-        .foregroundStyle(glacier ? GlacierGel.ink : .white)
-        .shadow(color: glacier ? .white.opacity(0.5) : .black.opacity(0.45), radius: glacier ? 0.5 : 1.6, y: 0.5)
+        .foregroundStyle(m.theme == .standard ? .white : m.theme.ink)
+        .shadow(color: m.theme == .standard ? .black.opacity(0.45) : .clear, radius: 1.6, y: 0.5)
         .background {
           // Light the glass behind the previews without washing out their colors.
           Capsule()
             .fill(LinearGradient(
-              colors: [.white.opacity(glacier ? 0.14 : 0.10), .white.opacity(0.05)],
+              colors: [.white.opacity(0.12), .white.opacity(0.05)],
               startPoint: .top, endPoint: .bottom))
             .overlay {
               Capsule().strokeBorder(
@@ -832,7 +816,7 @@ private struct DockControl: View {
             .allowsHitTesting(false)
         }
         .contentShape(Capsule())
-    }.buttonStyle(CapsulePress(reduceMotion: m.reduced, glacier: glacier)).accessibilityLabel(
+    }.buttonStyle(CapsulePress(reduceMotion: m.reduced, theme: m.theme)).accessibilityLabel(
       m.mode == 0 ? "Open Inbox" : "Collapse")
   }
   var body: some View {
@@ -842,7 +826,10 @@ private struct DockControl: View {
           .onChanged { m.host?.dragTray(by: $0.translation) }
           .onEnded { _ in m.host?.saveTrayPosition() }
       )
-      .help("Drag to move Tray")
+      .overlay {
+        if m.acceptingDrop { Capsule().strokeBorder(Color.accentColor, lineWidth: 2).allowsHitTesting(false) }
+      }
+      .help("Click to open or close • Drag to move Tray • Drop files here")
       .onHover { inside in
         withAnimation(m.reduced ? nil : .easeInOut(duration: inside ? 0.135 : 0.185)) {
           hovered = inside
@@ -854,10 +841,10 @@ private struct DockControl: View {
 struct Tray: View {
   @ObservedObject var m: Model
   var entrance: AnyTransition {
-    m.reduced
-      ? .opacity
-      : .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .offset(y: 7)).combined(
-        with: .opacity)
+    guard !m.reduced else { return .opacity }
+    let move = AnyTransition.scale(scale: 0.94, anchor: .bottomTrailing)
+      .combined(with: .offset(y: 6)).combined(with: .opacity)
+    return .asymmetric(insertion: move, removal: move.animation(.easeInOut(duration: 0.18)))
   }
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
@@ -876,6 +863,7 @@ struct Tray: View {
           .frame(width: bar.width, height: bar.height)
           .background(.white.opacity(0.30), in: Capsule())
           .glassEffect(.regular, in: Capsule())
+          .environment(\.colorScheme, m.theme.dark ? .dark : .light)
           .padding(.trailing, DockLayout.frame.maxX - bar.maxX)
           .padding(.bottom, DockLayout.bottom)
           .transition(.opacity)

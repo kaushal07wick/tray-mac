@@ -36,6 +36,8 @@ final class TrayPanel: NSPanel {
 @MainActor final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let updates = TrayUpdates()
   var preferences = UserDefaults.standard
+  lazy var recentFiles = RecentFiles(defaults: preferences)
+  var historyDirectory = URL.applicationSupportDirectory.appending(path: "local.zach.ScreenshotTray/History")
   var welcome: WelcomeTour?
   var welcomeWindow: TrayPanel?
   var folders = Folders.standard
@@ -46,7 +48,7 @@ final class TrayPanel: NSPanel {
   #endif
   private(set) lazy var trayHidden = preferences.bool(forKey: "trayHidden")
   lazy var delay = PreviewDelay.read(preferences)
-  var idleDeadline: (id: Int, time: CFTimeInterval)?
+  var idleDeadline: (id: Int?, time: CFTimeInterval)?
   var menuOpen = false
   let model = Model()
   var tray: NSPanel!, preview: NSPanel?
@@ -81,6 +83,8 @@ final class TrayPanel: NSPanel {
     model.host = self
     screen = NSScreen.main ?? NSScreen.screens[0]
     tray = panel(size, Tray(m: model))
+    tray.delegate = self
+    tray.registerForDraggedTypes(ImageDrop.types)
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item.button?.image = NSImage(
       systemSymbolName: "rectangle.stack", accessibilityDescription: "Tray")
@@ -100,14 +104,14 @@ final class TrayPanel: NSPanel {
       return
     }
     started = true
-    let history = History(defaults: preferences)
+    let history = History(defaults: preferences, directory: historyDirectory)
     model.history = history
     if welcome == nil { restoreFinderPreference() }
     restart()
     Task {
       let records = await Task.detached(priority: .utility) { history.restore() }.value
       model.restore(records)
-      if blocked.isEmpty { history.save(model.groups) }
+      model.saveHistory()
     }
   }
   @objc func restart() {
@@ -119,6 +123,9 @@ final class TrayPanel: NSPanel {
     blocked = []
     generation += 1
     let id = generation
+    let history = model.history
+    let seed = preferences.object(forKey: RecentFiles.key) == nil
+    var initial = [URL]()
     item.button?.title = ""
     item.menu = trayMenu()
     let listener = Intake(
@@ -140,7 +147,7 @@ final class TrayPanel: NSPanel {
         DispatchQueue.main.async {
           guard let self, self.generation == id else { return }
           let missing = Set(gone)
-          let items = self.model.all.filter { missing.contains($0.file) }
+          let items = self.model.all.filter { missing.contains($0.stored) }
           if !items.isEmpty { self.model.dismiss(items) }
         }
       },
@@ -150,18 +157,35 @@ final class TrayPanel: NSPanel {
           self.quiet.arrived(files, at: time)
         }
       },
-      deliver: { [weak self] items, phone in
+      baseline: { urls in if seed { initial += urls } },
+      recent: { [weak self] urls in
         DispatchQueue.main.async {
           guard let self, self.generation == id else { return }
+          self.filesArrived(urls)
+        }
+      },
+      deliver: { [weak self] items, phone in
+        let retained = items.map { history?.keep($0) ?? $0 }
+        DispatchQueue.main.async {
+          guard let self, self.generation == id else {
+            for item in retained { history?.discard(item.file) }
+            return
+          }
           if self.welcome?.playing == true { self.finishWelcome() }
-          self.model.receive(items, phone: phone)
-          self.track()
+          self.arrived(retained, phone: phone)
+          if retained.contains(where: { $0.source == nil }) {
+            self.model.warn("Couldn't save a local copy. Keep the original file in place.")
+          }
         }
       })
     intake = listener
     listener.start { [weak self] in
+      let newest = initial.map { url in
+        (url, (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+      }.sorted { $0.1 > $1.1 }.map(\.0)
       DispatchQueue.main.async {
         guard let self, self.generation == id else { return }
+        if !newest.isEmpty { self.recentFiles.add(newest) }
         self.item.button?.toolTip =
           self.blocked.isEmpty
           ? "Tray · Watching screenshots and AirDrops" : "Tray · Check folder access"
@@ -170,6 +194,29 @@ final class TrayPanel: NSPanel {
         self.foldersChecked()
       }
     }
+  }
+  private func makeRoomForPreview() {
+    if model.mode == 2, !model.choosing, !GrabView.dragging {
+      model.fold(collapseStack: true)
+    }
+    if !trayHidden && welcome == nil { tray?.orderFrontRegardless() }
+    idleDeadline = nil
+  }
+  @discardableResult func filesArrived(_ urls: [URL], manual: Bool = false) -> Bool {
+    guard !urls.isEmpty, let file = recentFiles.add(urls) else { return false }
+    guard !trayHidden, welcome == nil else { return true }
+    // Captures and AirDrops get their own full-resolution preview.
+    if !manual, Folders.isImage(file),
+      folders.classify(file, in: file.deletingLastPathComponent(), settled: true) != nil { return true }
+    makeRoomForPreview()
+    model.presentFile(file)
+    track()
+    return true
+  }
+  func arrived(_ items: [Incoming], phone: Bool, manual: Bool = false) {
+    makeRoomForPreview()
+    model.receive(items, phone: phone, manual: manual)
+    track()
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     updates.installing ? .terminateCancel : .terminateNow
@@ -215,6 +262,12 @@ final class TrayPanel: NSPanel {
         if event.type == .keyDown {
           guard event.window === self.tray, !GrabView.dragging, !self.menuOpen else { return event }
           let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+          if self.model.mode == 2, flags == .command, event.charactersIgnoringModifiers == "v" {
+            if !event.isARepeat && !self.importItems(self.model.clipboard) {
+              self.model.warn("Copy an image, file or folder first, then press ⌘V.")
+            }
+            return nil
+          }
           if self.model.choosing {
             if flags == .command && event.charactersIgnoringModifiers == "c"
               && !self.model.selected.isEmpty {
@@ -292,6 +345,7 @@ final class TrayPanel: NSPanel {
     if trayHidden {
       model.fold(collapseStack: true)
       model.latestID = nil
+      model.latestFile = nil
       model.departing = nil
       model.pressed = nil
       stopDismissalMonitoring()
@@ -359,8 +413,9 @@ final class TrayPanel: NSPanel {
     checkIdle(hovering: hit)
     let shift = model.choosing && NSEvent.modifierFlags.contains(.shift)
     if model.shiftHeld != shift { model.shiftHeld = shift }
+    if hit && tray.ignoresMouseEvents { tray.ignoresMouseEvents = false }
     if NSEvent.pressedMouseButtons == 0 {
-      if tray.ignoresMouseEvents != (!hit) { tray.ignoresMouseEvents = (!hit) }
+      if !hit && !tray.ignoresMouseEvents { tray.ignoresMouseEvents = true }
       if let b = model.floating, !model.unfolded {
         // Track the stack as one surface so crossing the exposed edges keeps Copy visible.
         let inside =

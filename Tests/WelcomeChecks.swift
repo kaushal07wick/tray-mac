@@ -14,6 +14,7 @@ import ScreenCaptureKit
     let preferences = UserDefaults(suiteName: suite)!
     c.preferences = preferences
     let home = fm.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+    c.historyDirectory = home.appending(path: "History")
     try fm.createDirectory(at: home, withIntermediateDirectories: true)
     let downloads = home.appendingPathComponent("Downloads", isDirectory: true)
     let shared = mode == "shared" || mode == "sharedDenied"
@@ -132,7 +133,7 @@ import ScreenCaptureKit
         await until("ready") { c.welcome?.playing == true }
         let t = ProcessInfo.processInfo.systemUptime
         let tour = c.welcome!
-        precondition(c.delay == .sixty && c.model.all.isEmpty)
+        precondition(c.delay == .ten && c.model.all.isEmpty)
         if mode == "full" {
           let phases: [(WelcomeTour.Phase, Int)] = [
             (.flight, 265), (.batch, 510), (.copy, 365), (.copied, 225), (.capsule, 350),
@@ -158,7 +159,7 @@ import ScreenCaptureKit
           precondition(elapsed > 14.5 && elapsed < 19)
           precondition(c.tray.isVisible && c.welcomeWindow == nil && c.model.all.isEmpty)
           precondition(c.item.menu?.item(withTitle: "Replay Tutorial") != nil && !c.needsSetup)
-          precondition(History(defaults: preferences).restore().isEmpty)
+          precondition(c.model.history!.restore().isEmpty)
           c.replayWelcome()
           await until("replay") { c.welcome?.phase == .batch }
           click(54, 41)
@@ -195,7 +196,7 @@ import ScreenCaptureKit
           await until("live capture") { c.welcome == nil && c.model.all.count == count }
           precondition(c.model.groups.count == 1 && c.model.floating?.shots.count == count)
           precondition(c.model.groups.first?.phone == (count == 3))
-          precondition(History(defaults: preferences).restore().first?.0.count == count)
+          precondition(c.model.history!.restore().first?.0.count == count)
           precondition(c.tray.isVisible, "Live tray hidden after interruption")
           let expected = (count == 1 ? desktop : downloads).resolvingSymlinksInPath().path
           for shot in c.model.all {

@@ -80,7 +80,7 @@ struct WelcomeView: View {
       Text(
         denied
           ? "Check Files & Folders in System Settings\nunder Privacy & Security, then retry."
-          : "Keep screenshots and AirDrops handy.\nFiles stay in their original folders."
+          : "Tray keeps local copies of captures and AirDrops\nand links to recent files in these folders."
       )
       .font(.system(size: 14)).multilineTextAlignment(.center).lineSpacing(2)
       .foregroundStyle(.secondary).padding(.top, 5)
@@ -268,7 +268,7 @@ private struct TourIllustration: View {
           }
         }
       }.padding(5).frame(width: 206).welcomeGlass(15)
-        .position(x: center + (left ? -212 : 212), y: timing ? 98 : 40)
+        .position(x: center + (left ? -212 : 212), y: timing ? 98 : 11 + CGFloat(TrayTheme.allCases.count) * 14.5)
     }
   }
 }

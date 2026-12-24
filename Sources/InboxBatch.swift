@@ -8,6 +8,7 @@ private enum PhoneRow {
   static let stripHeight: CGFloat = 107
   static let tileWidth: CGFloat = 82
   static let tileHeight: CGFloat = 179
+  static let singleRowHeight: CGFloat = 218
   static let columnGap = (width - 3 * tileWidth) / 2
   static let rowGap: CGFloat = 10
   static let gridHeight = tileHeight * 2 + rowGap
@@ -31,16 +32,19 @@ private struct BatchFaces: View, Animatable {
     // Separate vertically before crossing columns, and reverse that path on collapse.
     let hasSecondRow = batch.shots.count > 3
     let p = hasSecondRow ? ease((progress - 0.27) / 0.73) : progress
-    let h = PhoneRow.stripHeight + (PhoneRow.tileHeight - PhoneRow.stripHeight) * p
-    let w = PhoneRow.stripWidth + (PhoneRow.tileWidth - PhoneRow.stripWidth) * p
+    let height = hasSecondRow ? PhoneRow.tileHeight : PhoneRow.singleRowHeight
+    let width = hasSecondRow ? PhoneRow.tileWidth : 100
+    let h = PhoneRow.stripHeight + (height - PhoneRow.stripHeight) * p
+    let w = PhoneRow.stripWidth + (width - PhoneRow.stripWidth) * p
     let growth = (PhoneRow.gridHeight - PhoneRow.stripHeight) * progress
     let nextRow = hasSecondRow ? growth - (h - PhoneRow.stripHeight) : 0
     let compact = p < 0.99 || m.expandedBatchID != batch.id
     ZStack(alignment: .topLeading) {
       ForEach(Array(batch.shots.prefix(6).enumerated()), id: \.element.id) { index, shot in
         let x = PhoneRow.stripWidth / 2 + (PhoneRow.stripWidth + PhoneRow.stripGap) * CGFloat(index)
-        let targetX =
-          PhoneRow.tileWidth / 2 + (PhoneRow.tileWidth + PhoneRow.columnGap) * CGFloat(index % 3)
+        let targetX = hasSecondRow
+          ? width / 2 + (width + PhoneRow.columnGap) * CGFloat(index % 3)
+          : PhoneRow.width / 2 + (CGFloat(index) - CGFloat(batch.shots.count - 1) / 2) * (width + 8)
         let y = index < 3 ? 0 : nextRow
         Thumb(m: m, items: [shot], w: w, h: h, filmstrip: compact)
           .overlay(alignment: .bottom) {
@@ -71,7 +75,8 @@ struct InboxBatch: View {
   @State private var needsScroll = true
   private func toggle() { onToggle(needsScroll) }
   @State private var hoveringTitle = false
-  private var overTitle: Bool { hoveringTitle || m.demonstratingDrag }
+  @State private var pressingTitle = false
+  private var overTitle: Bool { hoveringTitle || pressingTitle || m.demonstratingDrag }
   @State private var overCopy = false
   @State private var overArrow = false
   var open: Bool { m.expandedBatchID == batch.id }
@@ -83,7 +88,7 @@ struct InboxBatch: View {
         ForEach(0..<3, id: \.self) { _ in
           HStack(spacing: 2.5) {
             ForEach(0..<2, id: \.self) { _ in
-              Circle().fill(.black.opacity(0.54)).frame(width: 2.5, height: 2.5)
+              Circle().fill(m.theme.ink.opacity(0.6)).frame(width: 2.5, height: 2.5)
             }
           }
         }
@@ -94,9 +99,10 @@ struct InboxBatch: View {
       }.font(.system(size: 13, weight: .semibold)).fixedSize()
     }
     .padding(.horizontal, 8).frame(height: 26)
-    .background(.white.opacity(overTitle ? 0.64 : 0), in: Capsule())
+    .background(.white.opacity(overTitle ? (m.theme.dark ? 0.17 : 0.64) : 0), in: Capsule())
     .overlay {
-      Grab(shots: batch.shots, showHand: true, drop: { m.dropped(batch.shots, $0) }, action: toggle)
+      Grab(shots: batch.shots, showHand: true, press: { pressingTitle = $0 },
+           drop: { m.dropped(batch.shots, $0) }, action: toggle)
         .accessibilityLabel("\(count) screenshots")
         .accessibilityHint("Drag the whole batch or click to \(open ? "collapse" : "expand")")
     }
@@ -110,20 +116,21 @@ struct InboxBatch: View {
       if !open, let time = batch.receivedAt {
         TimelineView(.periodic(from: time, by: 60)) { tick in
           Text(Self.age(time, at: tick.date))
-            .font(.system(size: 12)).foregroundStyle(.black.opacity(0.56))
+            .font(.system(size: 12)).foregroundStyle(m.theme.ink.opacity(0.7))
             .lineLimit(1).transition(.opacity)
         }.transition(.opacity)
       }
       Spacer(minLength: 0)
       let copied = m.confirmed(batch.shots)
+      let showLabel = open && count > 3
       HStack(spacing: 0) {
         Image(systemName: copied ? "checkmark" : "square.on.square")
           .font(.system(size: 13, weight: .medium)).frame(width: 15)
         Text(copied ? "Copied" : "Copy all").font(.system(size: 12.5, weight: .medium))
-          .fixedSize().frame(width: open ? 52 : 0, alignment: .trailing)
-          .clipped().opacity(open ? 1 : 0).accessibilityHidden(true)
+          .fixedSize().frame(width: showLabel ? 52 : 0, alignment: .trailing)
+          .clipped().opacity(showLabel ? 1 : 0).accessibilityHidden(true)
       }.padding(.horizontal, 8).frame(height: 26)
-        .background(.white.opacity(overCopy ? 0.65 : 0), in: Capsule())
+        .background(.white.opacity(overCopy ? (m.theme.dark ? 0.17 : 0.64) : 0), in: Capsule())
         .overlay {
           Grab(shots: batch.shots, drop: { m.dropped(batch.shots, $0) }) { m.copy(batch.shots) }
         }.help("Copy all \(count) screenshots")
@@ -132,13 +139,13 @@ struct InboxBatch: View {
       Button(action: toggle) {
         Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
           .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 25, height: 25)
-          .background(.white.opacity(overArrow ? 0.65 : 0), in: Circle())
+          .background(.white.opacity(overArrow ? (m.theme.dark ? 0.17 : 0.64) : 0), in: Circle())
       }.buttonStyle(Tactile())
         .accessibilityLabel(open ? "Collapse batch" : "Expand batch")
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .onHover { inside in withAnimation(m.small) { overArrow = inside } }
         .padding(.trailing, -6)
-    }.foregroundStyle(m.theme == .glacier ? GlacierGel.ink : .black.opacity(0.83))
+    }.foregroundStyle(m.theme.ink.opacity(0.92))
       .frame(width: PhoneRow.width, height: 26)
   }
 
@@ -152,15 +159,14 @@ struct InboxBatch: View {
 
   var body: some View {
     let available = m.panelHeight - 59 - (m.choosing ? 44 : 0)
-    let expandedHeight = 31 + (count > 3 ? PhoneRow.gridHeight : PhoneRow.tileHeight)
+    let expandedHeight = count > 3 ? PhoneRow.gridHeight : PhoneRow.singleRowHeight
     VStack(spacing: 0) {
       header.padding(.bottom, 5)
       // Let the scroll view animate one height change, not a relayout on every frame.
       BatchFaces(m: m, batch: batch, toggle: toggle, progress: open ? 1 : 0)
         .frame(
           width: PhoneRow.width,
-          height: open
-            ? (count > 3 ? PhoneRow.gridHeight : PhoneRow.tileHeight) : PhoneRow.stripHeight)
+          height: open ? expandedHeight : PhoneRow.stripHeight)
       if open && count > 6 {
         LazyVGrid(
           columns: Array(
@@ -177,13 +183,13 @@ struct InboxBatch: View {
     // Keep the disclosure under the pointer when the expanded group already fits.
     .onGeometryChange(for: Bool.self) { proxy in
       let y = proxy.frame(in: .scrollView(axis: .vertical)).minY
-      return y < 0 || y + expandedHeight > available - 8
+      return y < 0 || y + 31 + expandedHeight > available - 8
     } action: {
       needsScroll = $0
     }
     .overlay(alignment: .bottom) {
       if showDivider {
-        Rectangle().fill(.black.opacity(0.10)).frame(width: PhoneRow.width, height: 0.5).offset(
+        Rectangle().fill(m.theme.ink.opacity(0.14)).frame(width: PhoneRow.width, height: 0.5).offset(
           y: 7
         )
         .opacity(open && count >= 4 ? 0 : 1)

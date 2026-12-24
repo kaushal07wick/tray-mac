@@ -1,0 +1,45 @@
+import Foundation
+
+@MainActor func checkRecentFiles(root: URL) throws {
+  let suite = "local.TrayRecent." + UUID().uuidString
+  let defaults = UserDefaults(suiteName: suite)!
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let fm = FileManager.default
+  let base = root.appending(path: suite)
+  let folder = base.appending(path: "Workspace", directoryHint: .isDirectory)
+  try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+  let zip = base.appending(path: "example.zip")
+  let image = base.appending(path: "photo.jpg")
+  let hidden = base.appending(path: ".secret")
+  let partial = base.appending(path: "pending.ZIP.crdownload")
+  let link = base.appending(path: "Link")
+  for url in [zip, image, hidden, partial] { try Data("example".utf8).write(to: url) }
+  try fm.createSymbolicLink(at: link, withDestinationURL: folder)
+  let list = RecentFiles(defaults: defaults)
+  precondition(defaults.object(forKey: RecentFiles.key) == nil)
+  list.add([hidden, partial, link, URL(string: "https://example.org")!])
+  precondition(list.urls.isEmpty)
+  list.add([zip, folder, image, zip])
+  precondition(list.urls.map(\.lastPathComponent) == ["example.zip", "Workspace", "photo.jpg"])
+  list.add([image])
+  precondition(list.urls.map(\.lastPathComponent) == ["photo.jpg", "example.zip", "Workspace"])
+  let moved = folder.appending(path: "moved.zip")
+  try fm.moveItem(at: zip, to: moved)
+  try fm.removeItem(at: image)
+  list.add([])
+  precondition(list.urls.map(\.lastPathComponent) == ["moved.zip", "Workspace"])
+  let restored = RecentFiles(defaults: defaults)
+  precondition(restored.urls == list.urls)
+  restored.remove(folder)
+  precondition(restored.urls.count == 1 && fm.fileExists(atPath: moved.path))
+  let files = try (0..<205).map { i in
+    let url = base.appending(path: "Document \(i)")
+    try Data().write(to: url)
+    return url
+  }
+  restored.add(files)
+  let saved = RecentFiles(defaults: defaults)
+  precondition(saved.urls.map(\.lastPathComponent) == files.prefix(200).map(\.lastPathComponent))
+  precondition(fm.fileExists(atPath: moved.path))
+  print("PASS recent files, folders, ZIPs, images, deduplication, moves, removal and 200-item limit")
+}

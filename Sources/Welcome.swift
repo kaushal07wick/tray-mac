@@ -101,9 +101,6 @@ import SwiftUI
           m.receive([mac], phone: false)
         case .open:
           m.show()
-          if m.panelHeight >= 446, let batch = m.groups.first(where: { $0.phone }) {
-            m.toggleBatch(batch.id)
-          }
         case .grab:
           withAnimation(motion) { m.demonstratingDrag = true }
         case .drop:
