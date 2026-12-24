@@ -78,6 +78,36 @@ final class TrayPanel: NSPanel {
     w.contentView = hosted
     return w
   }
+  static let menuIcon: NSImage = {
+    var path = Path()
+    path.move(to: CGPoint(x: 2, y: 7))
+    path.addLine(to: CGPoint(x: 1.6, y: 4.6))
+    path.addQuadCurve(to: CGPoint(x: 3.2, y: 2.4), control: CGPoint(x: 1.3, y: 2.8))
+    path.addLine(to: CGPoint(x: 9, y: 1.2))
+    path.addQuadCurve(to: CGPoint(x: 11.3, y: 2.8), control: CGPoint(x: 11, y: 0.8))
+    path.addLine(to: CGPoint(x: 12.2, y: 7))
+    path.closeSubpath()
+    path.move(to: CGPoint(x: 13.7, y: 7))
+    path.addLine(to: CGPoint(x: 12.6, y: 2.1))
+    path.addLine(to: CGPoint(x: 16.9, y: 3.1))
+    path.addQuadCurve(to: CGPoint(x: 18.3, y: 5.4), control: CGPoint(x: 18.7, y: 3.5))
+    path.addLine(to: CGPoint(x: 18, y: 7))
+    path.closeSubpath()
+    let pocket = Path(roundedRect: CGRect(x: 1, y: 8.5, width: 18, height: 8), cornerRadius: 2.4)
+    let notch = Path(ellipseIn: CGRect(x: 7, y: 5, width: 6, height: 6.5))
+    path.addPath(pocket.subtracting(notch))
+    let mark = path.cgPath
+    let icon = NSImage(size: NSSize(width: 20, height: 18), flipped: true) { _ in
+      guard let context = NSGraphicsContext.current?.cgContext else { return false }
+      context.addPath(mark)
+      context.setFillColor(CGColor(gray: 0, alpha: 1))
+      context.fillPath()
+      return true
+    }
+    icon.isTemplate = true
+    icon.accessibilityDescription = "Tray"
+    return icon
+  }()
   func applicationDidFinishLaunching(_ notification: Notification) {
     model.shape = TrayShape.read(preferences)
     model.theme = TrayTheme.read(preferences)
@@ -88,8 +118,7 @@ final class TrayPanel: NSPanel {
     tray.delegate = self
     tray.registerForDraggedTypes(ImageDrop.types)
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    item.button?.image = NSImage(
-      systemSymbolName: "rectangle.stack", accessibilityDescription: "Tray")
+    item.button?.image = Self.menuIcon
     item.menu = trayMenu()
     NotificationCenter.default.addObserver(
       self, selector: #selector(adjust), name: NSApplication.didChangeScreenParametersNotification,

@@ -89,6 +89,16 @@ import UniformTypeIdentifiers
     app.run()
   }
   @MainActor static func test() async throws {
+    let icon = Controller.menuIcon
+    precondition(icon.isTemplate && icon.accessibilityDescription == "Tray")
+    precondition(icon.size == CGSize(width: 20, height: 18))
+    let bitmap = NSBitmapImageRep(data: icon.tiffRepresentation!)!
+    func alpha(_ x: Int, _ y: Int) -> CGFloat {
+      bitmap.colorAt(x: x * bitmap.pixelsWide / 20, y: y * bitmap.pixelsHigh / 18)!.alphaComponent
+    }
+    precondition(alpha(4, 5) > 0.9 && alpha(15, 5) > 0.9)
+    precondition(alpha(10, 9) < 0.1 && alpha(10, 14) > 0.9)
+    print("PASS menu template, accessible name, cards and pocket cutout")
     let windowCheck = DropWindow(started: 10, existing: [42, 65], files: [])
     precondition(windowCheck.candidates([42, 65, 77], at: 10.1, idle: 1) == [77])
     precondition(windowCheck.candidates([42, 65], at: 10.1, idle: 2).isEmpty)
