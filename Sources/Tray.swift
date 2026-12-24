@@ -48,6 +48,7 @@ struct Actions: View {
     )
     let id = items[0].id
     let small = height < 104
+    let stackControls = small && width < actionWidth + 2 * (edge + diameter + 8)
     let scope = items.count > 1 ? "latest AirDrop (\(items.count) images)" : "screenshot"
     ZStack(alignment: .topLeading) {
       ZStack {
@@ -91,7 +92,7 @@ struct Actions: View {
             ? { m.select(items[0], extending: $0) } : nil
         ) { m.copy(items) }.accessibilityLabel("Copy " + scope)
       }.frame(width: width, height: height)
-      .offset(y: small ? max(0, edge + diameter + 4 + actionHeight / 2 - height / 2) : 0)
+      .offset(y: stackControls ? max(0, edge + diameter + 4 + actionHeight / 2 - height / 2) : 0)
       Button {
         if let sticky { m.tuckAway(sticky) } else { m.dismiss(items) }
       } label: {
@@ -377,28 +378,20 @@ struct Gallery: View {
   var body: some View {
     VStack(spacing: 0) {
       if let shot = m.pocketShot {
-        ZStack(alignment: .bottom) {
-          HandleSurface(theme: m.theme, shape: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .frame(width: 348, height: 110).padding(18)
-            .mask {
-              // Keep the back rim out of the translucent tab bar.
-              Rectangle().subtracting(
-                RoundedRectangle(cornerRadius: 26, style: .continuous).inset(by: 12).offset(y: 91))
-            }
-            .padding(-18).offset(y: 25)
-          Thumb(m: m, items: [shot], w: 226, h: 124).padding(.bottom, 10)
-        }
+        let rect = m.pocketFrame(shot)
+        Thumb(m: m, items: [shot], w: rect.width, h: rect.height)
+          .position(x: rect.midX - m.inboxFrame.minX, y: rect.midY - m.inboxFrame.minY)
+          .frame(width: m.inboxFrame.width, height: m.pocketHeaderHeight)
       }
       contents.padding(.bottom, m.footerHeight)
         .background { ThemePanel(theme: m.theme) }
-    }
-      .overlay {
-        if m.acceptingDrop {
-          RoundedRectangle(cornerRadius: 26).strokeBorder(Color.accentColor, lineWidth: 2)
-            .allowsHitTesting(false)
+        .overlay {
+          if m.acceptingDrop {
+            RoundedRectangle(cornerRadius: 26).strokeBorder(Color.accentColor, lineWidth: 2)
+              .allowsHitTesting(false)
+          }
         }
-      }
-      .environment(\.colorScheme, m.theme.dark ? .dark : .light)
+    }.environment(\.colorScheme, m.theme.dark ? .dark : .light)
   }
 }
 struct Pose {

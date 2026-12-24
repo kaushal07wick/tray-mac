@@ -385,7 +385,7 @@ import SwiftUI
   let newest = m.all[0], oldest = m.all[3]
   let firstTile = grabs(m.lines[0]).first { $0.shots.first?.id == newest.id }!
   let lastTile = grabs(recent).first { $0.shots.first?.id == oldest.id }!
-  precondition(firstTile.bounds.width == 226 && m.pocketShot?.id == newest.id)
+  precondition(firstTile.bounds.height == 124 && m.pocketShot?.id == newest.id)
   try verifyDrag(firstTile, [newest])
   click(center(firstTile), .command)
   await settle()
@@ -400,6 +400,26 @@ import SwiftUI
   m.dismiss(m.all)
   await settle()
   print("PASS Mac retakes stay separate, old stacks restore in order, manual range copy and drag")
+
+  let strip = try Checks.fixture(root.appending(path: "menu-strip.png"), 786, 134, 2)
+  m.receive([strip], phone: false)
+  m.show()
+  let pocket = m.pocketShot!
+  m.hot = pocket.id
+  await settle("pocket-strip")
+  let tabTop = m.inboxFrame.minY + m.pocketHeaderHeight
+  let preview = grabs(m.groups[0]).first { $0.bounds.width == 226 }!
+  let rect = preview.convert(preview.bounds, to: nil)
+  precondition(abs(size.height - rect.minY - (tabTop - 6)) < 1 && rect.height < 40)
+  precondition(m.hit(CGPoint(x: rect.midX, y: size.height - rect.midY)))
+  precondition(!m.hit(CGPoint(x: rect.minX - 20, y: tabTop - 20)))
+  precondition(!m.hit(CGPoint(x: rect.midX, y: tabTop - 75)))
+  let copy = grabs(m.groups[0]).first { $0.bounds.height == 29 }!
+  precondition(rect.contains(copy.convert(copy.bounds, to: nil)))
+  try verifyDrag(preview, [pocket])
+  m.dismiss(m.all)
+  await settle()
+  print("PASS wide Pocket preview sits six points above tabs with no hit target behind it")
 
   m.receive(Array(files.prefix(4)), phone: true)
   await settle("drop-stack")

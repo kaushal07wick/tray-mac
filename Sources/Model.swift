@@ -370,6 +370,14 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     return latest.shots.first
   }
   var pocketHeaderHeight: CGFloat { pocketShot == nil ? 0 : 134 }
+  func pocketFrame(_ shot: Shot) -> CGRect {
+    // Fit the image above the tabs, leaving room for the selection and copy controls.
+    let aspect = ratio(shot)
+    let w = max(64, min(226, 124 * aspect))
+    let h = max(32, min(124, 226 / aspect))
+    return CGRect(x: inboxFrame.midX - w / 2, y: inboxFrame.minY + pocketHeaderHeight - 6 - h,
+                  width: w, height: h)
+  }
   var footerHeight: CGFloat { shape == .pocket ? 38 : 0 }
   var galleryHeight: CGFloat { panelHeight - pocketHeaderHeight - footerHeight }
   var dockFrame: CGRect {
@@ -403,10 +411,8 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     }
     if mode == 2 {
       var body = inboxFrame
-      if pocketShot != nil {
-        let shot = CGRect(x: body.midX - 113, y: body.minY, width: 226, height: 124)
-        let back = CGRect(x: body.minX + 6, y: body.minY + 49, width: 348, height: 110)
-        if shot.contains(p) || RoundedRectangle(cornerRadius: 26).path(in: back).contains(p) { return true }
+      if let shot = pocketShot {
+        if pocketFrame(shot).contains(p) { return true }
         body = body.divided(atDistance: pocketHeaderHeight, from: .minYEdge).remainder
       }
       return RoundedRectangle(cornerRadius: 26, style: .continuous).path(in: body).contains(p)
