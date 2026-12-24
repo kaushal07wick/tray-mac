@@ -66,7 +66,8 @@ import UniformTypeIdentifiers
       let urls =
         board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
         as! [URL]
-      precondition(urls.map(\.path) == Array(CommandLine.arguments.dropFirst(3)))
+      let expected = Array(CommandLine.arguments.dropFirst(3))
+      precondition(urls.map(\.path) == expected, "Received \(urls.map(\.path)), expected \(expected)")
       for url in urls {
         let data = try Data(contentsOf: url)
         precondition(CGImageSourceCreateWithData(data as CFData, nil) != nil)

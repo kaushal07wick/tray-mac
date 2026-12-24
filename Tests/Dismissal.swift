@@ -62,6 +62,8 @@ private final class ClickTarget: NSPanel {
   m.room = room
   tray.setFrame(original, display: true)
   tray.alphaValue = 1
+  // Let AppKit apply the offscreen frame and finish the drag before sending a new click.
+  try? await Task.sleep(for: .milliseconds(32))
   print("PASS dragging the capsule moves Tray without opening it, stays in bounds and restores position")
 
   // Keep focus acquisition and the synthetic click in one event turn. Waiting

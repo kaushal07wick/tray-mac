@@ -96,7 +96,7 @@ struct InboxBatch: View {
       ZStack(alignment: .leading) {
         Text("\(count) screenshots").opacity(overTitle ? 0 : 1)
         Text("Drag all \(count)").opacity(overTitle ? 1 : 0)
-      }.font(.system(size: 13, weight: .semibold)).fixedSize()
+      }.font(.system(size: 15, weight: .semibold)).fixedSize()
     }
     .padding(.horizontal, 8).frame(height: 26)
     .background(.white.opacity(overTitle ? (m.theme.dark ? 0.17 : 0.64) : 0), in: Capsule())
@@ -107,7 +107,7 @@ struct InboxBatch: View {
         .accessibilityHint("Drag the whole batch or click to \(open ? "collapse" : "expand")")
     }
     .onHover { inside in withAnimation(m.small) { hoveringTitle = inside } }
-    .padding(.leading, -8)
+    .padding(.leading, -1)
   }
 
   private var header: some View {
@@ -124,8 +124,8 @@ struct InboxBatch: View {
       let copied = m.confirmed(batch.shots)
       let showLabel = open && count > 3
       HStack(spacing: 0) {
-        Image(systemName: copied ? "checkmark" : "square.on.square")
-          .font(.system(size: 13, weight: .medium)).frame(width: 15)
+        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+          .font(.system(size: 14, weight: .medium)).frame(width: 15)
         Text(copied ? "Copied" : "Copy all").font(.system(size: 12.5, weight: .medium))
           .fixedSize().frame(width: showLabel ? 52 : 0, alignment: .trailing)
           .clipped().opacity(showLabel ? 1 : 0).accessibilityHidden(true)
@@ -144,7 +144,7 @@ struct InboxBatch: View {
         .accessibilityLabel(open ? "Collapse batch" : "Expand batch")
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .onHover { inside in withAnimation(m.small) { overArrow = inside } }
-        .padding(.trailing, -6)
+        .padding(.trailing, -1)
     }.foregroundStyle(m.theme.ink.opacity(0.92))
       .frame(width: PhoneRow.width, height: 26)
   }
@@ -158,10 +158,11 @@ struct InboxBatch: View {
   }
 
   var body: some View {
-    let available = m.panelHeight - 59 - (m.choosing ? 44 : 0)
+    let available = m.panelHeight - 56 - (m.choosing ? 44 : 0)
+    let gap: CGFloat = open && count <= 3 && !showDivider ? 12 : 5
     let expandedHeight = count > 3 ? PhoneRow.gridHeight : PhoneRow.singleRowHeight
     VStack(spacing: 0) {
-      header.padding(.bottom, 5)
+      header.padding(.bottom, gap)
       // Let the scroll view animate one height change, not a relayout on every frame.
       BatchFaces(m: m, batch: batch, toggle: toggle, progress: open ? 1 : 0)
         .frame(
@@ -183,7 +184,7 @@ struct InboxBatch: View {
     // Keep the disclosure under the pointer when the expanded group already fits.
     .onGeometryChange(for: Bool.self) { proxy in
       let y = proxy.frame(in: .scrollView(axis: .vertical)).minY
-      return y < 0 || y + 31 + expandedHeight > available - 8
+      return y < 0 || y + 26 + gap + expandedHeight > available - 8
     } action: {
       needsScroll = $0
     }

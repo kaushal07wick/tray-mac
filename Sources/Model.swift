@@ -30,6 +30,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
 
   @Published var demonstratingDrag = false
   @Published var acceptingDrop = false
+  @Published var overview: Overview?
   @Published var theme: TrayTheme = .standard
   var history: History?
   func saveHistory() {
@@ -164,19 +165,17 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   }
   func tileSize(_ shot: Shot, count: Int) -> CGSize {
     let r = ratio(shot)
-    let single: CGFloat = expandedBatchID != nil ? 182 : (r > 2.2 ? 321 : 277)
-    let limitW: CGFloat = shot.phone ? 92 : count > 1 ? InboxLayout.macWidth : single
+    let limitW: CGFloat = shot.phone ? 92 : count > 1 ? InboxLayout.macWidth : 182
     let limitH: CGFloat = shot.phone ? 181 : (r < 0.85 ? 209 : 177)
     let height = min(limitH, limitW / r)
-    return CGSize(width: max(72, height * r), height: max(78, height))
+    return CGSize(width: max(72, height * r), height: max(56, height))
   }
   // Keep the intake boundary for AirDrops even if two transfers arrive back to back.
   var lines: [Batch] {
     if filter == .files { return [] }
     var result = [Batch]()
     for group in groups where filter == .screenshots || group.phone {
-      if !group.phone, let last = result.last, !last.phone, last.shots.count == 1,
-        ratio(group.shots[0]) <= 2.2, ratio(last.shots[0]) <= 2.2
+      if !group.phone, result.count > 1, let last = result.last, !last.phone, last.shots.count == 1
       {
         result[result.count - 1].shots += group.shots
       } else {
@@ -239,6 +238,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   func presentFile(_ url: URL?) {
     withAnimation(flow) {
       if url != nil {
+        overview = nil
         latestID = nil
         unfolded = false
         hot = nil
@@ -261,13 +261,14 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       return CGRect(x: dock.midX - 7.5 - 39.5, y: dock.minY - 22 - 172, width: 79, height: 172)
     }
     let r = ratio(b.shots[0])
-    let h = min(149, 172 / r)
+    let h = min(149, 178 / r)
     let w = max(76, h * r)
     let height = max(76, h)
     let x = min(dock.midX - w / 2, dock.maxX - w)
-    return CGRect(x: x, y: dock.minY - 14 - height, width: w, height: height)
+    return CGRect(x: x, y: dock.minY - 29 - height, width: w, height: height)
   }
   func announce(_ b: Batch) {
+    overview = nil
     latestFile = nil
     settle?.cancel()
     tuck?.cancel()
@@ -351,6 +352,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   func hit(_ p: CGPoint) -> Bool {
     if let bar = stackBar, Capsule().path(in: bar).contains(p) { return true }
     if Capsule().path(in: dockFrame).contains(p) { return true }
+    if let overview, overview.frame.contains(p) { return true }
     if floatingFile != nil && DockLayout.fileFrame.contains(p) { return true }
     if let b = floating {
       if alternative {
@@ -371,10 +373,11 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     }
     return false
   }
-  var panelHeight: CGFloat { min(470, room - 110) }
+  var panelHeight: CGFloat { min(466, room - 110) }
   func show(_ source: InboxTab = .screenshots) {
     host?.closePreview()
     withAnimation(flow) {
+      overview = nil
       filter = source
       if source != .files, unfolded, let b = pending {
         expandedBatchID = b.id
@@ -390,6 +393,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   func fold(collapseStack: Bool = false) {
     host?.closePreview()
     withAnimation(flow) {
+      overview = nil
       if collapseStack {
         unfolded = false
       }

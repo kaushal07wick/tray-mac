@@ -55,7 +55,8 @@ final class GrabView: NSView, NSDraggingSource {
       return
     }
     start = nil
-    let group = Self.dragItems(shots, bounds: bounds, anchor: convert(p, from: nil), fileURL: fileURL)
+    let anchor = convert(shots.count > 1 ? e.locationInWindow : p, from: nil)
+    let group = Self.dragItems(shots, bounds: bounds, anchor: anchor, fileURL: fileURL)
     guard !group.isEmpty else {
       press?(false)
       NSSound.beep()
@@ -68,7 +69,8 @@ final class GrabView: NSView, NSDraggingSource {
     }
     let session = beginDraggingSession(with: group, event: e, source: self)
     session.draggingLeaderIndex = 0
-    session.draggingFormation = .pile
+    // Keep our staggered frames. AppKit's pile formation randomly repositions the cards.
+    session.draggingFormation = group.count > 1 ? .none : .pile
   }
   static func dragItems(
     _ shots: [Shot], bounds: CGRect, anchor: CGPoint? = nil, fileURL: URL? = nil
@@ -84,21 +86,38 @@ final class GrabView: NSView, NSDraggingSource {
       return [item]
     }
     guard shots.allSatisfy({ $0.file.current }) else { return [] }
+    let inset: CGFloat = shots.count > 1 ? 6 : 0
+    let limit = 144 - inset * 2
     return shots.enumerated().map { n, shot in
       let image = shot.preview
       let item = NSDraggingItem(pasteboardWriter: shot.file.url as NSURL)
-      let h = min(144, 144 * image.size.height / image.size.width)
+      let depth = CGFloat(min(n, 2))
+      let offset = depth - CGFloat(min(shots.count, 3) - 1) / 2
+      let h = min(limit, limit * image.size.height / image.size.width)
       let w = h * image.size.width / image.size.height
+      let size = CGSize(width: w + inset * 2, height: h + inset * 2)
       // AppKit adds its own count badge to a multi-item drag.
-      let preview = NSImage(size: CGSize(width: w, height: h), flipped: false) { rect in
-        NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).addClip()
+      let preview = NSImage(size: size, flipped: false) { bounds in
+        let rect = bounds.insetBy(dx: inset, dy: inset)
+        if offset != 0, let context = NSGraphicsContext.current?.cgContext {
+          context.translateBy(x: bounds.midX, y: bounds.midY)
+          context.rotate(by: -offset * .pi / 90)
+          context.translateBy(x: -bounds.midX, y: -bounds.midY)
+        }
+        let edge = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
+        edge.addClip()
         image.draw(in: rect)
+        if inset > 0 {
+          NSColor.white.withAlphaComponent(0.7).setStroke()
+          edge.lineWidth = 1.4
+          edge.stroke()
+        }
         return true
       }
       item.setDraggingFrame(
-        CGRect(
-          x: center.x - w / 2 + CGFloat(min(n, 3)) * 6,
-          y: center.y - h / 2 + CGFloat(min(n, 3)) * 4, width: w, height: h), contents: preview
+        CGRect(x: center.x - size.width / 2 + offset * 10,
+               y: center.y - size.height / 2 + depth * 6,
+               width: size.width, height: size.height), contents: preview
       )
       return item
     }

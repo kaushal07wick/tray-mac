@@ -107,19 +107,42 @@ import SwiftUI
   }
   m.history = history
   let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-    .deletingLastPathComponent().appending(path: "Resources")
+    .deletingLastPathComponent().appending(path: "Resources").standardizedFileURL
   let tour = WelcomeTour(folders: .standard, theme: .standard, delay: .sixty, resources: resources)
   m.receive(tour.phones, phone: true)
   m.receive([tour.mac!], phone: false)
-  m.show()
+  m.tuckAway(m.latestID!)
+  controller.trackOverview(at: dockCenter, now: 0)
+  controller.trackOverview(at: dockCenter, now: 0.24)
+  precondition(m.overview == nil)
+  controller.trackOverview(at: dockCenter, now: 0.26)
+  await settle("overview")
+  let overview = m.overview!
+  precondition(overview.airDrop?.shots.count == 3 && overview.screenshot?.file == tour.mac?.file)
+  let fan = grabs(overview.airDrop!).first { $0.shots.count == 3 }!
+  try verifyDrag(fan, overview.airDrop!.shots)
+  let location = CGPoint(x: center(fan).x, y: size.height - center(fan).y)
+  precondition(m.hit(location))
+  controller.trackOverview(at: .zero, now: 1)
+  controller.trackOverview(at: location, now: 1.1)
+  precondition(m.overview != nil)
+  let latest = grabs(m.groups[0]).first { $0.showHand }!
+  try verifyDrag(latest, m.groups[0].shots)
+  click(center(latest))
+  precondition(m.mode == 2 && m.overview == nil)
+  print("PASS live capsule hover, travel to AirDrop fan, source drags and click to open")
   precondition(m.expandedBatchID == m.groups[1].id && m.lines.count == 2)
   precondition(InboxTab.allCases.map(\.rawValue) == ["Screenshots", "Files", "AirDrop"])
   await settle()
-  let themes = controller.trayMenu().item(withTitle: "Theme")!.submenu!
+  let settings = controller.trayMenu()
+  precondition(settings.items.prefix(2).map(\.title) == ["Theme", "Hide Preview After"])
+  precondition(settings.items[1].badge?.stringValue == "10s")
+  let themes = settings.item(withTitle: "Theme")!.submenu!
   precondition(themes.items.map(\.title) == ["Default", "Glacier", "Midnight", "Sunset", "Sage", "Espresso"])
   for item in themes.items.reversed() {
     themes.performActionForItem(at: themes.index(of: item))
     precondition(TrayTheme.read(pref) == m.theme && item.title == m.theme.rawValue)
+    precondition(settings.items[0].badge?.stringValue == item.title)
     precondition(themes.items.filter { $0.state == .on } == [item])
     await settle("theme-" + item.title)
     precondition(m.expandedBatchID == m.groups[1].id && m.all.count == 4)
@@ -127,7 +150,7 @@ import SwiftUI
   m.dismiss(m.all)
   await settle()
   print("PASS six themes, saved choice, tour layout and three-image AirDrop")
-  controller.tray = window
+  // This offscreen view needs the Files store, without taking the user's keyboard focus.
   m.host = controller
   let recording = root.appending(path: "Screen Recording 2026-12-24 at 7.15.00 PM.mov")
   let archive = root.appending(path: "Design resources.zip")
@@ -178,6 +201,25 @@ import SwiftUI
   precondition(m.floating != nil)
   grip.didDrop?(.copy)
   precondition(m.floating == nil && m.all.count == 1)
+  let video = root.appending(path: "A long recording filename for the overview.mp4")
+  try Data("fixture".utf8).write(to: video)
+  controller.recentFiles.add([archive, video])
+  m.theme = .midnight
+  controller.trackOverview(at: dockCenter, now: 2)
+  controller.trackOverview(at: dockCenter, now: 2.26)
+  await settle("overview-files")
+  precondition(m.overview?.files.count == 3)
+  let icons = tree(view).compactMap { $0 as? GrabView }.filter { $0.fileURL != nil }
+  precondition(icons.count == 3)
+  for icon in icons {
+    let p = center(icon)
+    precondition(m.hit(CGPoint(x: p.x, y: size.height - p.y)))
+    precondition(GrabView.dragItems([], bounds: icon.bounds, fileURL: icon.fileURL).count == 1)
+  }
+  controller.trackOverview(at: .zero, now: 3)
+  controller.trackOverview(at: .zero, now: 3.19)
+  precondition(m.overview == nil)
+  m.theme = .standard
   m.dismiss(m.all)
   m.host = nil
   await settle()
@@ -276,10 +318,11 @@ import SwiftUI
   precondition(restoredMac.pending == nil)
   m.show()
   await settle("mac-retakes")
-  precondition(m.lines.count == 2 && m.lines.allSatisfy { !$0.isBatch && $0.shots.count == 2 })
+  precondition(m.lines.map { $0.shots.count } == [1, 2, 1])
   let newest = m.all[0], oldest = m.all[3]
   let firstTile = grabs(m.lines[0]).first { $0.shots.first?.id == newest.id }!
-  let lastTile = grabs(m.lines[1]).first { $0.shots.first?.id == oldest.id }!
+  let lastTile = grabs(m.lines[2]).first { $0.shots.first?.id == oldest.id }!
+  precondition(firstTile.bounds.width == 182)
   try verifyDrag(firstTile, [newest])
   click(center(firstTile), .command)
   await settle()
@@ -532,7 +575,7 @@ import SwiftUI
   precondition(m.expandedBatchID == nil && m.lines.first?.shots.count == 1)
   m.receive([files[12]], phone: false)
   m.receive([files[13]], phone: false)
-  precondition(m.lines.first?.phone == false && m.lines.first?.shots.count == 2)
+  precondition(m.lines.prefix(2).allSatisfy { !$0.phone && $0.shots.count == 1 })
   print(
     "PASS 8-file overflow, compact copy, scroll, selection, old and new history, dismissal, Mac pairing"
   )

@@ -17,6 +17,7 @@ enum PreviewDelay: Int, CaseIterable {
     let label = self == .never ? "Never" : "\(rawValue) Seconds"
     return self == Self.defaultDelay ? label + " (Default)" : label
   }
+  var shortTitle: String { self == .never ? "Never" : "\(rawValue)s" }
 }
 
 extension Controller {
@@ -34,14 +35,6 @@ extension Controller {
       setup.target = self
       return root
     }
-    for folder in blocked.map(folders.label).sorted() {
-      root.addItem(withTitle: "No access to " + folder, action: nil, keyEquivalent: "")
-    }
-    let visibility = root.addItem(
-      withTitle: trayHidden ? "Show Tray" : "Hide Tray",
-      action: #selector(toggleTrayVisibility), keyEquivalent: "")
-    visibility.target = self
-    visibility.toolTip = "Screenshots and AirDrops still collect in the Inbox while hidden."
     let themes = NSMenu(title: "Theme")
     for theme in TrayTheme.allCases {
       let choice = themes.addItem(
@@ -50,7 +43,9 @@ extension Controller {
       choice.representedObject = theme
       choice.state = theme == model.theme ? .on : .off
     }
-    root.addItem(withTitle: themes.title, action: nil, keyEquivalent: "").submenu = themes
+    let themeItem = root.addItem(withTitle: themes.title, action: nil, keyEquivalent: "")
+    themeItem.submenu = themes
+    themeItem.badge = NSMenuItemBadge(string: model.theme.rawValue)
     let submenu = NSMenu(title: "Hide Preview After")
     for option in PreviewDelay.allCases {
       let choice = submenu.addItem(
@@ -61,7 +56,17 @@ extension Controller {
     }
     let parent = root.addItem(withTitle: submenu.title, action: nil, keyEquivalent: "")
     parent.submenu = submenu
+    parent.badge = NSMenuItemBadge(string: delay.shortTitle)
     parent.toolTip = "Hidden previews stay in the Inbox."
+    root.addItem(.separator())
+    for folder in blocked.map(folders.label).sorted() {
+      root.addItem(withTitle: "No access to " + folder, action: nil, keyEquivalent: "")
+    }
+    let visibility = root.addItem(
+      withTitle: trayHidden ? "Show Tray" : "Hide Tray",
+      action: #selector(toggleTrayVisibility), keyEquivalent: "")
+    visibility.target = self
+    visibility.toolTip = "Screenshots and AirDrops still collect in the Inbox while hidden."
     let copy = root.addItem(
       withTitle: "Auto-Copy", action: #selector(toggleAutoCopy(_:)), keyEquivalent: "")
     copy.target = self
@@ -138,6 +143,7 @@ extension Controller {
     guard let theme = sender.representedObject as? TrayTheme else { return }
     model.theme = theme
     preferences.set(theme.rawValue, forKey: TrayTheme.key)
+    sender.parent?.badge = NSMenuItemBadge(string: theme.rawValue)
     sender.menu?.items.forEach { $0.state = $0 === sender ? .on : .off }
   }
   static let autoCopyKey = "autoCopy"
@@ -150,6 +156,7 @@ extension Controller {
     guard let choice = PreviewDelay(rawValue: sender.tag) else { return }
     delay = choice
     preferences.set(choice.rawValue, forKey: PreviewDelay.key)
+    sender.parent?.badge = NSMenuItemBadge(string: choice.shortTitle)
     sender.menu?.items.forEach { $0.state = $0.tag == choice.rawValue ? .on : .off }
     idleDeadline = nil
   }

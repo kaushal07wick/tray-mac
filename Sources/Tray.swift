@@ -254,6 +254,7 @@ private struct SelectionBar: View {
 
 struct Gallery: View {
   @ObservedObject var m: Model
+  @Namespace private var tabs
   func tab(_ source: InboxTab) -> some View {
     Button {
       withAnimation(m.small) {
@@ -262,12 +263,13 @@ struct Gallery: View {
       }
     } label: {
       Text(source.rawValue).font(.system(size: 12.5, weight: m.filter == source ? .semibold : .medium))
-        .padding(.horizontal, 10).frame(height: 27)
+        .padding(.horizontal, 11).frame(height: 26)
         .foregroundStyle(m.theme.ink.opacity(m.filter == source ? 1 : 0.8))
         .background {
           if m.filter == source {
             Capsule(style: .circular).fill(.white.opacity(m.theme.dark ? 0.18 : 0.78))
               .shadow(color: .black.opacity(0.06), radius: 1, y: 1)
+              .matchedGeometryEffect(id: "active", in: tabs)
           }
         }
     }.buttonStyle(Tactile())
@@ -285,7 +287,7 @@ struct Gallery: View {
       HStack(spacing: 6) {
         HStack(spacing: 0) {
           ForEach(InboxTab.allCases, id: \.self) { tab($0) }
-        }.padding(2.5)
+        }.padding(2)
           .background(.black.opacity(m.theme.dark ? 0.22 : 0.055), in: Capsule())
         Spacer()
         Button {
@@ -303,7 +305,7 @@ struct Gallery: View {
             .padding(.horizontal, 5).frame(height: 29)
         }.buttonStyle(Tactile())
           .opacity(m.filter == .files ? 0 : 1).disabled(m.filter == .files).accessibilityHidden(m.filter == .files)
-      }.padding(.horizontal, 19).frame(height: 59)
+      }.padding(.horizontal, 15).frame(height: 56)
       let rows = m.lines
       if m.filter == .files, let files = m.host?.recentFiles {
         RecentList(files: files, m: m)
@@ -330,7 +332,7 @@ struct Gallery: View {
                   line(row)
                 }
               }
-            }.padding(.top, 3).padding(.bottom, 16).padding(.horizontal, 10)
+            }.padding(.top, 2).padding(.bottom, 16).padding(.horizontal, 10)
           }
         }.id(m.filter)
           .mask {
@@ -794,7 +796,7 @@ private struct DockControl: View {
             }
           }.transition(labelSwap)
         } else {
-          Text("Collapse").font(.system(size: 12.5, weight: .medium)).transition(labelSwap)
+          Text("Collapse").font(.system(size: 12.5, weight: .semibold)).transition(labelSwap)
         }
         Image(systemName: "chevron.up").font(.system(size: 9.5, weight: .semibold))
           .rotationEffect(.degrees(m.mode == 0 ? 0 : 180))
@@ -829,7 +831,7 @@ private struct DockControl: View {
       .overlay {
         if m.acceptingDrop { Capsule().strokeBorder(Color.accentColor, lineWidth: 2).allowsHitTesting(false) }
       }
-      .help("Click to open or close • Drag to move Tray • Drop files here")
+      .accessibilityHint("Click to open or close. Drag to move Tray. Drop files here.")
       .onHover { inside in
         withAnimation(m.reduced ? nil : .easeInOut(duration: inside ? 0.135 : 0.185)) {
           hovered = inside
@@ -849,6 +851,12 @@ struct Tray: View {
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
       RecentLayer(m: m)
+      if let items = m.overview {
+        TrayOverview(m: m, items: items)
+          .padding(.bottom, size.height - items.frame.maxY)
+          .transition(m.reduced ? .opacity : .scale(scale: 0.55, anchor: .bottomTrailing)
+            .combined(with: .offset(y: 16)).combined(with: .opacity))
+      }
       if m.mode == 2 {
         Gallery(m: m).padding(.bottom, DockLayout.panelInset).transition(entrance)
       }

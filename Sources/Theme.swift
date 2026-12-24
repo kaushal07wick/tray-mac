@@ -17,7 +17,7 @@ enum TrayTheme: String, CaseIterable {
   var ink: Color {
     switch self {
     case .standard: .black
-    case .glacier: rgb(0x082747)
+    case .glacier: rgb(0x062446)
     case .midnight: rgb(0xeff5ff)
     case .sunset: rgb(0x471f29)
     case .sage: rgb(0x123b30)
@@ -46,8 +46,8 @@ enum TrayTheme: String, CaseIterable {
   }
   fileprivate var capsule: [Int] {
     switch self {
-    case .standard: [0x242427, 0x121215]
-    case .glacier: [0xc9f0ff, 0x65beff, 0x1699ff, 0x74eaff]
+    case .standard: [0x19191b, 0x121213]
+    case .glacier: [0xc9f0ff, 0x58b5ff, 0x068cfa, 0x64ddff]
     case .midnight: [0x34537a, 0x172e50, 0x0d1a30]
     case .sunset: [0xffe3aa, 0xffae83, 0xff91a1]
     case .sage: [0xdcf6be, 0x9cdab7, 0x7acbb5]
@@ -119,16 +119,16 @@ struct ThemeCapsule: View {
     let shape = Capsule(style: .circular)
     shape.fill(LinearGradient(colors: theme.capsule.map(rgb),
       startPoint: glacier ? .top : .topLeading, endPoint: glacier ? .bottom : .bottomTrailing))
-      .opacity(theme == .standard && !solid && contrast != .increased ? 0.84 : 1)
+      .opacity(theme == .standard && !solid && contrast != .increased ? 0.36 : 1)
       .overlay { if !glacier { Texture(theme: theme) } }
       .overlay(alignment: .top) {
         if glacier {
-          shape.fill(LinearGradient(colors: [.white.opacity(0.78), .white.opacity(0.18)],
-            startPoint: .top, endPoint: .bottom)).frame(height: 15).padding(.horizontal, 7).padding(.top, 3)
+          shape.fill(LinearGradient(colors: [.white.opacity(0.69), .white.opacity(0.27)],
+            startPoint: .top, endPoint: .bottom)).frame(height: 15).padding(.horizontal, 7).padding(.top, 2.5)
         }
       }
       .overlay(shape.strokeBorder(.white.opacity(glacier || contrast == .increased ? 0.75 : 0.34),
-                                  lineWidth: glacier || contrast == .increased ? 1 : 0.7))
+                                  lineWidth: glacier ? 1.2 : contrast == .increased ? 1 : 0.7))
       .clipShape(shape)
       .allowsHitTesting(false).accessibilityHidden(true)
   }
@@ -143,7 +143,7 @@ struct ThemePanel: View {
     let opaque = solid || contrast == .increased
     ZStack {
       LinearGradient(colors: theme.panel.map(rgb), startPoint: .topLeading, endPoint: .bottomTrailing)
-        .opacity(opaque ? 1 : theme.dark ? 0.88 : theme == .standard ? 0.53 : 0.72)
+        .opacity(opaque ? 1 : theme.dark ? 0.88 : theme == .standard ? 0.18 : 0.72)
       Texture(theme: theme)
     }
     .clipShape(shape)

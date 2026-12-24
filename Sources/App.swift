@@ -49,6 +49,7 @@ final class TrayPanel: NSPanel {
   private(set) lazy var trayHidden = preferences.bool(forKey: "trayHidden")
   lazy var delay = PreviewDelay.read(preferences)
   var idleDeadline: (id: Int?, time: CFTimeInterval)?
+  var overviewDeadline: CFTimeInterval?
   var menuOpen = false
   let model = Model()
   var tray: NSPanel!, preview: NSPanel?
@@ -373,6 +374,7 @@ final class TrayPanel: NSPanel {
                     forKey: Self.positionKey)
   }
   func dragTray(by delta: CGSize) {
+    if model.overview != nil { hideOverview() }
     // The gesture is local to the moving capsule, so each delta is the remaining distance.
     placeTray(at: CGPoint(x: tray.frame.minX + delta.width, y: tray.frame.minY - delta.height))
   }
@@ -409,6 +411,11 @@ final class TrayPanel: NSPanel {
     let mouse = NSEvent.mouseLocation
     let p = tray.convertPoint(fromScreen: mouse)
     let point = CGPoint(x: p.x, y: size.height - p.y)
+    if NSEvent.pressedMouseButtons == 0, !GrabView.dragging {
+      trackOverview(at: point)
+    } else {
+      overviewDeadline = nil
+    }
     let hit = model.hit(point)
     checkIdle(hovering: hit)
     let shift = model.choosing && NSEvent.modifierFlags.contains(.shift)
