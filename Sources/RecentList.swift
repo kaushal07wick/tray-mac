@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct FloatingFile: View {
   let url: URL
   @ObservedObject var m: Model
+  var hover = false
   let dismiss: () -> Void
   @Environment(\.displayScale) private var scale
   @State private var thumbnail: NSImage?
@@ -19,17 +20,17 @@ struct FloatingFile: View {
         .foregroundStyle(m.theme.ink).lineLimit(1).truncationMode(.middle).frame(width: 158)
     }
     .frame(width: 188, height: 116)
-    .background { ThemePanel(theme: m.theme) }
+    .background { ThemePanel(theme: m.theme, compact: hover) }
     .accessibilityHidden(true)
     .overlay {
       Grab(shots: [], fileURL: url, showHand: true, drop: { if !$0.isEmpty { dismiss() } }) {
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        if hover { m.show(.files) } else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
       }
-      .accessibilityLabel("Reveal \(url.lastPathComponent) in Finder")
+      .accessibilityLabel(hover ? "Open Files for \(url.lastPathComponent)" : "Reveal \(url.lastPathComponent) in Finder")
       .accessibilityHint("Drag to copy to another app or folder")
     }
     .overlay(alignment: .topLeading) {
-      SymbolButton(icon: "xmark", label: "Dismiss file preview", act: dismiss).padding(7)
+      if !hover { SymbolButton(icon: "xmark", label: "Dismiss file preview", act: dismiss).padding(7) }
     }
     .environment(\.colorScheme, m.theme.dark ? .dark : .light)
     .task(id: url) {

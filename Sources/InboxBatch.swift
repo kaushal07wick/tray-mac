@@ -67,22 +67,17 @@ private struct BatchFaces: View, Animatable {
   }
 }
 
-struct InboxBatch: View {
+struct ShotGrip: View {
   @ObservedObject var m: Model
-  let batch: Batch
-  let showDivider: Bool
-  let onToggle: (Bool) -> Void
-  @State private var needsScroll = true
-  private func toggle() { onToggle(needsScroll) }
+  let shots: [Shot]
+  var hint = "Drag the images together or click to select them."
+  let action: () -> Void
+  private var count: Int { shots.count }
+  private var label: String { count == 1 ? "1 screenshot" : "\(count) screenshots" }
   @State private var hoveringTitle = false
   @State private var pressingTitle = false
   private var overTitle: Bool { hoveringTitle || pressingTitle || m.demonstratingDrag }
-  @State private var overCopy = false
-  @State private var overArrow = false
-  var open: Bool { m.expandedBatchID == batch.id }
-  var count: Int { batch.shots.count }
-
-  private var title: some View {
+  var body: some View {
     HStack(spacing: 7) {
       VStack(spacing: 2.5) {
         ForEach(0..<3, id: \.self) { _ in
@@ -94,25 +89,62 @@ struct InboxBatch: View {
         }
       }
       ZStack(alignment: .leading) {
-        Text("\(count) screenshots").opacity(overTitle ? 0 : 1)
-        Text("Drag all \(count)").opacity(overTitle ? 1 : 0)
-      }.font(.system(size: 15, weight: .semibold)).fixedSize()
+        Text(label).opacity(overTitle ? 0 : 1)
+        Text(count == 1 ? "Drag image" : "Drag all \(count)").opacity(overTitle ? 1 : 0)
+      }.font(.system(size: 14, weight: .semibold)).fixedSize()
     }
     .padding(.horizontal, 8).frame(height: 26)
     .background(.white.opacity(overTitle ? (m.theme.dark ? 0.17 : 0.64) : 0), in: Capsule())
     .overlay {
-      Grab(shots: batch.shots, showHand: true, press: { pressingTitle = $0 },
-           drop: { m.dropped(batch.shots, $0) }, action: toggle)
-        .accessibilityLabel("\(count) screenshots")
-        .accessibilityHint("Drag the whole batch or click to \(open ? "collapse" : "expand")")
+      Grab(shots: shots, showHand: true, press: { pressingTitle = $0 },
+           drop: { m.dropped(shots, $0) }, action: action)
+        .accessibilityLabel(label)
+        .accessibilityHint(hint)
     }
     .onHover { inside in withAnimation(m.small) { hoveringTitle = inside } }
     .padding(.leading, -1)
   }
+}
+
+struct CopyShots: View {
+  @ObservedObject var m: Model
+  let shots: [Shot]
+  var showLabel = false
+  @State private var overCopy = false
+  var body: some View {
+    let count = shots.count
+    let copied = m.confirmed(shots)
+    HStack(spacing: 0) {
+      Image(systemName: copied ? "checkmark" : "doc.on.doc")
+        .font(.system(size: 14, weight: .medium)).frame(width: 15)
+      Text(copied ? "Copied" : "Copy all").font(.system(size: 12.5, weight: .medium))
+        .fixedSize().frame(width: showLabel ? 52 : 0, alignment: .trailing)
+        .clipped().opacity(showLabel ? 1 : 0).accessibilityHidden(true)
+    }.padding(.horizontal, 8).frame(height: 26)
+      .background(.white.opacity(overCopy ? (m.theme.dark ? 0.17 : 0.64) : 0), in: Capsule())
+      .overlay {
+        Grab(shots: shots, drop: { m.dropped(shots, $0) }) { m.copy(shots) }
+      }.help("Copy \(count) images")
+      .accessibilityLabel(copied ? "Copied" : "Copy \(count) images")
+      .onHover { inside in withAnimation(m.small) { overCopy = inside } }
+  }
+}
+
+struct InboxBatch: View {
+  @ObservedObject var m: Model
+  let batch: Batch
+  let showDivider: Bool
+  let onToggle: (Bool) -> Void
+  @State private var needsScroll = true
+  private func toggle() { onToggle(needsScroll) }
+  @State private var overArrow = false
+  var open: Bool { m.expandedBatchID == batch.id }
+  var count: Int { batch.shots.count }
 
   private var header: some View {
     HStack(spacing: 6) {
-      title
+      ShotGrip(m: m, shots: batch.shots,
+               hint: "Drag the whole batch or click to \(open ? "collapse" : "expand")", action: toggle)
       if !open, let time = batch.receivedAt {
         TimelineView(.periodic(from: time, by: 60)) { tick in
           Text(Self.age(time, at: tick.date))
@@ -121,21 +153,7 @@ struct InboxBatch: View {
         }.transition(.opacity)
       }
       Spacer(minLength: 0)
-      let copied = m.confirmed(batch.shots)
-      let showLabel = open && count > 3
-      HStack(spacing: 0) {
-        Image(systemName: copied ? "checkmark" : "doc.on.doc")
-          .font(.system(size: 14, weight: .medium)).frame(width: 15)
-        Text(copied ? "Copied" : "Copy all").font(.system(size: 12.5, weight: .medium))
-          .fixedSize().frame(width: showLabel ? 52 : 0, alignment: .trailing)
-          .clipped().opacity(showLabel ? 1 : 0).accessibilityHidden(true)
-      }.padding(.horizontal, 8).frame(height: 26)
-        .background(.white.opacity(overCopy ? (m.theme.dark ? 0.17 : 0.64) : 0), in: Capsule())
-        .overlay {
-          Grab(shots: batch.shots, drop: { m.dropped(batch.shots, $0) }) { m.copy(batch.shots) }
-        }.help("Copy all \(count) screenshots")
-        .accessibilityLabel(copied ? "Copied" : "Copy all \(count) screenshots")
-        .onHover { inside in withAnimation(m.small) { overCopy = inside } }
+      CopyShots(m: m, shots: batch.shots, showLabel: open && count > 3)
       Button(action: toggle) {
         Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
           .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 25, height: 25)

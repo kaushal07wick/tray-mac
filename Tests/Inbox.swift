@@ -118,21 +118,21 @@ import SwiftUI
   controller.trackOverview(at: dockCenter, now: 0.26)
   await settle("overview")
   let overview = m.overview!
-  precondition(overview.airDrop?.shots.count == 3 && overview.screenshot?.file == tour.mac?.file)
-  let fan = grabs(overview.airDrop!).first { $0.shots.count == 3 }!
-  try verifyDrag(fan, overview.airDrop!.shots)
-  let location = CGPoint(x: center(fan).x, y: size.height - center(fan).y)
+  guard case .image(let shown) = overview.item else { fatalError("Missing latest screenshot") }
+  precondition(shown.file == tour.mac?.file && grabs(m.groups[1]).isEmpty)
+  let latest = grabs(m.groups[0]).first { $0.showHand && $0.bounds.height > 26 }!
+  precondition(overview.frame.width <= 178 && overview.frame.height <= 149)
+  let location = CGPoint(x: center(latest).x, y: size.height - center(latest).y)
   precondition(m.hit(location))
   controller.trackOverview(at: .zero, now: 1)
   controller.trackOverview(at: location, now: 1.1)
   precondition(m.overview != nil)
-  let top = grabs(m.groups[0]).first { $0.showHand && $0.bounds.height == 26 }!
+  let top = grabs(m.groups[0]).first { $0.showHand && $0.bounds.width == 48 }!
   try verifyDrag(top, m.groups[0].shots)
-  let latest = grabs(m.groups[0]).first { $0.showHand && $0.bounds.height == 136 }!
   try verifyDrag(latest, m.groups[0].shots)
   click(center(latest))
   precondition(m.mode == 2 && m.overview == nil)
-  print("PASS Pocket hover, travel to AirDrop fan, source drags and click to open")
+  print("PASS one screenshot on hover, pointer travel, direct drag and click to open")
   precondition(m.expandedBatchID == m.groups[1].id && m.lines.count == 2)
   precondition(InboxTab.allCases.map(\.rawValue) == ["Screenshots", "Files", "AirDrop"])
   await settle()
@@ -249,14 +249,20 @@ import SwiftUI
   controller.trackOverview(at: dockCenter, now: 2)
   controller.trackOverview(at: dockCenter, now: 2.26)
   await settle("overview-files")
-  precondition(m.overview?.files.count == 3)
-  let icons = tree(view).compactMap { $0 as? GrabView }.filter { $0.fileURL != nil }
-  precondition(icons.count == 3)
-  for icon in icons {
-    let p = center(icon)
-    precondition(m.hit(CGPoint(x: p.x, y: size.height - p.y)))
-    precondition(GrabView.dragItems([], bounds: icon.bounds, fileURL: icon.fileURL).count == 1)
-  }
+  let hoverFiles = tree(view).compactMap { $0 as? GrabView }.filter { $0.fileURL != nil }
+  precondition(hoverFiles.count == 1 && hoverFiles[0].fileURL == archive.resolvingSymlinksInPath())
+  let panel = m.overview!.frame
+  precondition(!m.hit(panel.origin) && panel.size == m.fileFrame.size)
+  let icon = hoverFiles[0], p = center(icon)
+  precondition(m.hit(CGPoint(x: p.x, y: size.height - p.y)))
+  let fileDrag = GrabView.dragItems([], bounds: icon.bounds, fileURL: icon.fileURL)
+  precondition(fileDrag.count == 1 && fileDrag[0].item as? URL == icon.fileURL)
+  click(p)
+  precondition(m.mode == 2 && m.filter == .files && m.overview == nil)
+  m.fold()
+  controller.trackOverview(at: dockCenter, now: 2.4)
+  controller.trackOverview(at: dockCenter, now: 2.7)
+  precondition(m.overview != nil)
   controller.trackOverview(at: .zero, now: 3)
   controller.trackOverview(at: .zero, now: 3.19)
   precondition(m.overview == nil)
@@ -338,6 +344,7 @@ import SwiftUI
     print("PASS Auto-Copy yields to a newer clipboard, cancels on disable and preserves manual copy")
   }
   try await checkAutoCopy()
+  controller.recentFiles.add([archive], at: time.addingTimeInterval(-1))
   for i in 0..<4 { macShot(i, Double(i) / 10) }
   let newestFirst = macFixture.prefix(4).reversed().map(\.file)
   precondition(m.groups.count == 4 && m.all.map(\.file) == newestFirst)
@@ -357,12 +364,27 @@ import SwiftUI
   precondition(restoredMac.all.map(\.file) == newestFirst + legacyDrop.files)
   precondition(restoredMac.groups.prefix(4).allSatisfy { $0.receivedAt == time })
   precondition(restoredMac.pending == nil)
-  m.show()
+  m.tuckAway(m.latestID!)
+  controller.trackOverview(at: dockCenter, now: 4)
+  controller.trackOverview(at: dockCenter, now: 4.26)
+  await settle("hover-retakes")
+  guard case .image(let retake) = m.overview?.item else { fatalError("File hid the newer capture") }
+  precondition(retake.file == newestFirst[0] && grabs(m.groups[1]).isEmpty)
+  let latestGrip = grabs(m.groups[0]).first { $0.showHand && $0.bounds.height > 26 }!
+  try verifyDrag(latestGrip, [retake])
+  click(center(latestGrip))
+  precondition(m.mode == 2 && !m.choosing && m.overview == nil)
   await settle("mac-retakes")
-  precondition(m.lines.map { $0.shots.count } == [1, 2, 1])
+  precondition(m.lines.map { $0.shots.count } == [1, 3])
+  let recent = m.lines[1]
+  try verifyDrag(header(recent), recent.shots)
+  click(center(header(recent)))
+  precondition(m.choosing && m.chosen.map(\.id) == recent.shots.map(\.id))
+  m.cancelSelection()
+  await settle()
   let newest = m.all[0], oldest = m.all[3]
   let firstTile = grabs(m.lines[0]).first { $0.shots.first?.id == newest.id }!
-  let lastTile = grabs(m.lines[2]).first { $0.shots.first?.id == oldest.id }!
+  let lastTile = grabs(recent).first { $0.shots.first?.id == oldest.id }!
   precondition(firstTile.bounds.width == 226 && m.pocketShot?.id == newest.id)
   try verifyDrag(firstTile, [newest])
   click(center(firstTile), .command)

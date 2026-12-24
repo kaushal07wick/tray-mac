@@ -5,7 +5,9 @@ import Foundation
   static let key = "recentFiles.v1"
   @Published private(set) var urls = [URL]()
   private let defaults: UserDefaults
-  private var entries: [(url: URL, bookmark: Data)] = []
+  private typealias Entry = (url: URL, bookmark: Data, added: Date)
+  private var entries: [Entry] = []
+  private static let datesKey = key + ".added"
   private static let support = URL.applicationSupportDirectory
     .appending(path: "local.zach.ScreenshotTray").resolvingSymlinksInPath().path
   private static let unfinished = [
@@ -32,25 +34,37 @@ import Foundation
     return resolved
   }
 
-  @discardableResult func add(_ incoming: [URL]) -> URL? {
-    // Only resolve old bookmarks when the Files tab opens or Tray starts.
-    var next: [(url: URL, bookmark: Data)] = []
+  var latest: (url: URL, added: Date)? {
+    if let first = entries.first, !FileManager.default.isReadableFile(atPath: first.url.path) {
+      add([])
+    }
+    return entries.first.map { ($0.url, $0.added) }
+  }
+
+  @discardableResult func add(_ incoming: [URL], at time: Date? = Date()) -> URL? {
+    // Older bookmarks and the initial folder scan have no arrival time.
+    func modified(_ url: URL) -> Date {
+      (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+    var next: [Entry] = []
     var seen = Set<String>()
     if incoming.isEmpty {
-      for data in defaults.array(forKey: Self.key) as? [Data] ?? [] {
+      let dates = defaults.array(forKey: Self.datesKey) as? [Date] ?? []
+      let saved = defaults.array(forKey: Self.key) as? [Data] ?? []
+      for (index, data) in saved.enumerated() {
         var stale = false
         guard let target = try? URL(resolvingBookmarkData: data, options: [.withoutUI, .withoutMounting],
                                     bookmarkDataIsStale: &stale),
           let url = Self.accepted(target), seen.insert(url.path).inserted else { continue }
         let renewed = stale ? try? url.bookmarkData(options: .withoutImplicitSecurityScope) : nil
-        next.append((url, renewed ?? data))
+        next.append((url, renewed ?? data, dates.count == saved.count ? dates[index] : modified(url)))
         if next.count == 200 { break }
       }
     } else {
       for candidate in incoming {
         guard let url = Self.accepted(candidate), seen.insert(url.path).inserted,
           let data = try? url.bookmarkData(options: .withoutImplicitSecurityScope) else { continue }
-        next.append((url, data))
+        next.append((url, data, time ?? modified(url)))
         if next.count == 200 { break }
       }
       guard !next.isEmpty else { return nil }
@@ -70,5 +84,6 @@ import Foundation
   private func save() {
     urls = entries.map(\.url)
     defaults.set(entries.map(\.bookmark), forKey: Self.key)
+    defaults.set(entries.map(\.added), forKey: Self.datesKey)
   }
 }

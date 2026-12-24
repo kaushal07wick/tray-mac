@@ -108,7 +108,7 @@ struct Actions: View {
   }
 }
 // Fit the edge to the image. Only extreme crops need extra space behind the controls.
-private struct ShotSurface: View {
+struct ShotSurface: View {
   let image: NSImage
   let w: CGFloat
   let h: CGFloat
@@ -255,6 +255,7 @@ private struct SelectionBar: View {
 struct Gallery: View {
   @ObservedObject var m: Model
   @Namespace private var tabs
+  @State private var foldedRow: Int?
   func tab(_ source: InboxTab) -> some View {
     Button {
       withAnimation(m.small) {
@@ -282,6 +283,26 @@ struct Gallery: View {
       }
     }.frame(maxWidth: .infinity)
   }
+  private func recent(_ row: Batch) -> some View {
+    let folded = foldedRow == row.id
+    let inPocket = m.pocketShot?.id == row.id
+    return VStack(spacing: 8) {
+      HStack(spacing: 6) {
+        ShotGrip(m: m, shots: row.shots) { m.selectRow(row.shots) }
+        Spacer()
+        CopyShots(m: m, shots: row.shots)
+        if !inPocket {
+          Button {
+            withAnimation(m.small) { foldedRow = folded ? nil : row.id }
+          } label: {
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+              .rotationEffect(.degrees(folded ? 0 : 90)).frame(width: 25, height: 25)
+          }.buttonStyle(Tactile()).accessibilityLabel(folded ? "Show screenshots" : "Hide screenshots")
+        }
+      }.frame(width: InboxLayout.rowWidth, height: 26).foregroundStyle(m.theme.ink)
+      if !folded && !inPocket { line(row) }
+    }
+  }
   private var contents: some View {
     VStack(spacing: 0) {
       HStack(spacing: 6) {
@@ -306,10 +327,12 @@ struct Gallery: View {
         }.buttonStyle(Tactile())
           .opacity(m.filter == .files ? 0 : 1).disabled(m.filter == .files).accessibilityHidden(m.filter == .files)
       }.padding(.horizontal, 15).frame(height: 56)
-      let rows = m.lines.dropFirst(m.pocketShot == nil ? 0 : 1)
+      let all = m.lines
+      let rows = all.dropFirst(m.pocketShot == nil || all.count == 1 ? 0 : 1)
+      let recentID = all.prefix(2).allSatisfy { !$0.phone } ? all.prefix(2).last?.id : nil
       if m.filter == .files, let files = m.host?.recentFiles {
         RecentList(files: files, m: m)
-      } else if rows.isEmpty && m.pocketShot == nil {
+      } else if rows.isEmpty {
         Text("Drop images here").font(.system(size: 14)).foregroundStyle(.secondary).frame(
           maxWidth: .infinity, maxHeight: .infinity)
       } else {
@@ -328,6 +351,8 @@ struct Gallery: View {
                       }
                     }
                   }
+                } else if row.id == recentID {
+                  recent(row)
                 } else {
                   line(row)
                 }
@@ -825,10 +850,10 @@ struct Tray: View {
       RecentLayer(m: m).padding(.trailing, DockLayout.trailing)
       if let items = m.overview {
         TrayOverview(m: m, items: items)
+          .transition(m.reduced ? .opacity : .scale(scale: 0.93, anchor: .bottomTrailing)
+            .combined(with: .offset(y: 6)).combined(with: .opacity))
           .padding(.trailing, DockLayout.trailing)
           .padding(.bottom, size.height - items.frame.maxY)
-          .transition(m.reduced ? .opacity : .scale(scale: 0.55, anchor: .bottomTrailing)
-            .combined(with: .offset(y: 16)).combined(with: .opacity))
       }
       if m.mode == 2 {
         Gallery(m: m)

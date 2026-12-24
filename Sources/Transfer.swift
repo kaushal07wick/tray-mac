@@ -167,6 +167,6 @@ struct Batch: Identifiable {
   let phone: Bool
   var shots: [Shot]
   let receivedAt: Date?
-  // A pair of Mac tiles shares a row, never a copy or drag action.
+  // Mac rows are visual groups. Only received AirDrop batches expand.
   var isBatch: Bool { phone && shots.count > 1 }
 }

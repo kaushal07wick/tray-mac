@@ -51,16 +51,16 @@ Open **Shape** in the menu bar to choose how Tray sits on your desktop. Tray rem
 - **Pocket** is the default. Drag the photos at the top into another app to copy the latest image. Drag the bottom lip to move Tray.
 - **Edge Tab** stays on the right edge of the usable screen area. Drag it up or down to move it.
 
-When the preview is gone, hover over Tray for a quarter second. Drag the latest screenshot or the stack of AirDrop images, or click either one to browse its tab. If you haven’t received an AirDrop, you can drag individual files from the fan of Finder icons instead. Move over an icon to see its filename.
+After the preview closes, hover over Tray for a quarter second to see just the latest image or file. Drag it directly, or click the preview to open its tab in the Inbox.
 
 **Screenshots** shows all captures and imported images. **Files** lists recent files, folders, ZIPs, images and screen recordings from Downloads and your screenshot folder. Click a row to reveal it in Finder, drag to copy, or use the copy button. The × removes the link from Files and leaves the original alone. **AirDrop** shows just the images received by AirDrop.
 
 Drop images, files or folders onto Tray or the Inbox from Finder or another app. Tray can also receive image data, promised images and direct HTTPS image links from browsers. If a sign-in page or private email won’t share an attachment, use **Copy Image**, open Tray and press **⌘V**. You can also save the image and drag it from Finder.
 
-Hover over a thumbnail and click its circle to select it, then drag the whole selection or press ⌘C. Drag an AirDrop batch by its header.
+Drag the six dots beside the screenshot count to take the whole row, or click them to select the row. The copy button copies that group. Each screenshot still drags individually. To choose a different set, use **Select** or click a thumbnail’s selection circle, then drag the selection or press ⌘C. AirDrop headers expand or collapse their batch when clicked.
 
 - **Auto-Copy** is off by default. Turn it on in the menu bar to copy only the latest Mac screenshot or an entire AirDrop batch, even when Tray is hidden. Mac retakes stay separate. Shift-click to select a range for copying or dragging.
-- **Chose Later?** Click the stacked rectangles in the menu bar and choose **Set Up Tray…**.
+- **Chose Later?** Click the Pocket icon in the menu bar and choose **Set Up Tray…**.
 - **Missing a folder?** Check System Settings → Privacy & Security → Files & Folders → Tray. Retry from setup or choose **Check Folders Again** from the menu bar. You can continue with one available folder.
 - **Close Downloads After AirDrop** is optional and off by default. Turning it on requests permission to control Finder. You can decline and still collect, copy and drag images.
 - **Two screenshot previews?** Press ⌘⇧5, open Options and turn off Show Floating Thumbnail. Tray watches saved files, so the system thumbnail may delay the preview. Use a folder as the capture destination. Clipboard-only captures can be pasted into the Inbox.

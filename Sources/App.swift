@@ -216,7 +216,7 @@ final class TrayPanel: NSPanel {
       }.sorted { $0.1 > $1.1 }.map(\.0)
       DispatchQueue.main.async {
         guard let self, self.generation == id else { return }
-        if !newest.isEmpty { self.recentFiles.add(newest) }
+        if !newest.isEmpty { self.recentFiles.add(newest, at: nil) }
         self.item.button?.toolTip =
           self.blocked.isEmpty
           ? "Tray · Watching screenshots and AirDrops" : "Tray · Check folder access"

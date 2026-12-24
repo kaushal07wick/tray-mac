@@ -126,7 +126,8 @@ struct HandleSurface<S: Shape>: View {
   @Environment(\.accessibilityReduceTransparency) private var solid
   @Environment(\.colorSchemeContrast) private var contrast
   var body: some View {
-    let glass = theme == .standard && !solid && contrast != .increased
+    // The inward curves on the edge tab distort the glass shader at the display boundary.
+    let glass = theme == .standard && !(shape is EdgeTabShape) && !solid && contrast != .increased
     let glacier = theme == .glacier
     let rim = LinearGradient(colors: [.white.opacity(0.65), .white.opacity(0.16), .white.opacity(0.29)],
                              startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -206,11 +207,12 @@ struct EdgeBackground: View {
 
 struct ThemePanel: View {
   let theme: TrayTheme
+  var compact = false
   @Environment(\.accessibilityReduceTransparency) private var solid
   @Environment(\.colorSchemeContrast) private var contrast
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-    let opaque = solid || contrast == .increased
+    let shape = RoundedRectangle(cornerRadius: compact ? 19 : 26, style: .continuous)
+    let opaque = compact || solid || contrast == .increased
     ZStack {
       LinearGradient(colors: theme.panel.map(rgb), startPoint: .topLeading, endPoint: .bottomTrailing)
         .opacity(opaque ? 1 : theme.dark ? 0.88 : theme == .standard ? 0.18 : 0.72)

@@ -163,7 +163,8 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   }
   func tileSize(_ shot: Shot, count: Int) -> CGSize {
     let r = ratio(shot)
-    let limitW: CGFloat = shot.phone ? 92 : count > 1 ? InboxLayout.macWidth : 182
+    let limitW: CGFloat = shot.phone ? 92 : count == 3 ? (InboxLayout.rowWidth - 20) / 3 :
+      count == 2 ? InboxLayout.macWidth : 182
     let limitH: CGFloat = shot.phone ? 181 : (r < 0.85 ? 209 : 177)
     let height = min(limitH, limitW / r)
     return CGSize(width: max(72, height * r), height: max(56, height))
@@ -173,7 +174,9 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     if filter == .files { return [] }
     var result = [Batch]()
     for group in groups where filter == .screenshots || group.phone {
-      if !group.phone, result.count > 1, let last = result.last, !last.phone, last.shots.count == 1
+      let belowLatest = result.count == 2 && !result[0].phone
+      if !group.phone, result.count > 1, let last = result.last, !last.phone,
+         last.shots.count < (belowLatest ? 3 : 2)
       {
         result[result.count - 1].shots += group.shots
       } else {
@@ -258,11 +261,14 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       // Reserve the rightmost 32 points for the expanded stack's Collapse button.
       return CGRect(x: size.width - 32 - 79, y: dock.minY - 22 - 172, width: 79, height: 172)
     }
-    let r = ratio(b.shots[0])
+    return previewRect(b.shots[0])
+  }
+  func previewRect(_ shot: Shot) -> CGRect {
+    let r = ratio(shot)
     let h = min(149, 178 / r)
     let w = max(76, h * r)
     let height = max(76, h)
-    return CGRect(x: DockLayout.previewRight - w, y: dock.minY - 20 - height, width: w, height: height)
+    return CGRect(x: DockLayout.previewRight - w, y: closedFrame.minY - 20 - height, width: w, height: height)
   }
   func announce(_ b: Batch) {
     overview = nil
@@ -381,7 +387,8 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   func hit(_ p: CGPoint) -> Bool {
     if let bar = stackBar, Capsule().path(in: bar).contains(p) { return true }
     if overDock(p) { return true }
-    if let overview, overview.frame.contains(p) { return true }
+    if let overview, RoundedRectangle(cornerRadius: overview.radius, style: .continuous)
+      .path(in: overview.frame).contains(p) { return true }
     if floatingFile != nil && fileFrame.contains(p) { return true }
     if let b = floating {
       if alternative {
@@ -476,7 +483,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       order = stack.shots
     } else {
       order = lines.flatMap { row in
-        let limit = row.id == expandedBatchID ? row.shots.count : (row.phone ? 6 : 2)
+        let limit = row.isBatch && row.id != expandedBatchID ? 6 : row.shots.count
         return row.shots.prefix(limit)
       }
     }
@@ -495,6 +502,20 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   func cancelSelection() {
     choosing = false
     clearSelection()
+  }
+  func selectRow(_ shots: [Shot]) {
+    withAnimation(small) {
+      choosing = true
+      hot = nil
+      let ids = Set(shots.map(\.id))
+      if ids.isSubset(of: selected) {
+        selected.subtract(ids)
+        anchor = chosen.last?.id
+      } else {
+        selected.formUnion(ids)
+        anchor = shots.first?.id
+      }
+    }
   }
   func select(_ s: Shot, extending: Bool = false) {
     withAnimation(small) {
