@@ -44,14 +44,24 @@ enum TrayTheme: String, CaseIterable {
     case .espresso: [0x503828, 0x352622, 0x241b1a]
     }
   }
-  fileprivate var capsule: [Int] {
+  fileprivate var handle: [Int] {
     switch self {
     case .standard: [0x19191b, 0x121213]
-    case .glacier: [0xc9f0ff, 0x58b5ff, 0x068cfa, 0x64ddff]
+    case .glacier: [0xc9f0ff, 0x58b5ff, 0x0c92ff, 0x64ddff]
     case .midnight: [0x34537a, 0x172e50, 0x0d1a30]
     case .sunset: [0xffe3aa, 0xffae83, 0xff91a1]
     case .sage: [0xdcf6be, 0x9cdab7, 0x7acbb5]
     case .espresso: [0x795032, 0x59382a, 0x33241e]
+    }
+  }
+  fileprivate var lip: [Int] {
+    switch self {
+    case .standard: [0x444447, 0x222224, 0x141415]
+    case .glacier: [0xd7f7ff, 0x75c1ff, 0x0d95ff, 0x79e7ff]
+    case .midnight: [0x486896, 0x1a3458, 0x10223e]
+    case .sunset: [0xffebbb, 0xffba92, 0xff97a9]
+    case .sage: [0xecffd8, 0xa4e3bd, 0x7ed1bb]
+    case .espresso: [0x885c40, 0x603e30, 0x392920]
     }
   }
 }
@@ -110,27 +120,87 @@ private struct Texture: View {
   }
 }
 
-struct ThemeCapsule: View {
+struct HandleSurface<S: Shape>: View {
+  let theme: TrayTheme
+  let shape: S
+  @Environment(\.accessibilityReduceTransparency) private var solid
+  @Environment(\.colorSchemeContrast) private var contrast
+  var body: some View {
+    let glass = theme == .standard && !solid && contrast != .increased
+    let glacier = theme == .glacier
+    let rim = LinearGradient(colors: [.white.opacity(0.65), .white.opacity(0.16), .white.opacity(0.29)],
+                             startPoint: .topLeading, endPoint: .bottomTrailing)
+    shape.fill(LinearGradient(colors: theme.handle.map(rgb),
+      startPoint: glacier ? .top : .topLeading, endPoint: glacier ? .bottom : .bottomTrailing))
+      .opacity(glass ? 0.36 : 1)
+      .overlay { Texture(theme: theme).clipShape(shape) }
+      .overlay {
+        if contrast == .increased {
+          shape.stroke(theme == .standard ? Color.white : theme.ink, lineWidth: 1.2)
+        } else {
+          shape.stroke(rim, lineWidth: 0.68)
+        }
+      }
+      .glassEffect(glass ? .regular : .identity, in: shape)
+      .environment(\.colorScheme, theme == .standard || theme.dark ? .dark : .light)
+      .compositingGroup()
+      .shadow(color: rgb(0x081933).opacity(0.27), radius: 6, y: 4)
+      .shadow(color: rgb(0x081933).opacity(0.24), radius: 1.45, y: 1)
+      .allowsHitTesting(false).accessibilityHidden(true)
+  }
+}
+
+struct PocketBack: View {
+  let theme: TrayTheme
+  var body: some View {
+    HandleSurface(theme: theme, shape: RoundedRectangle(cornerRadius: 10, style: .continuous))
+      .frame(width: 55, height: 39)
+  }
+}
+
+struct PocketLip: View {
   let theme: TrayTheme
   @Environment(\.accessibilityReduceTransparency) private var solid
   @Environment(\.colorSchemeContrast) private var contrast
   var body: some View {
-    let glacier = theme == .glacier
-    let shape = Capsule(style: .circular)
-    shape.fill(LinearGradient(colors: theme.capsule.map(rgb),
-      startPoint: glacier ? .top : .topLeading, endPoint: glacier ? .bottom : .bottomTrailing))
-      .opacity(theme == .standard && !solid && contrast != .increased ? 0.36 : 1)
-      .overlay { if !glacier { Texture(theme: theme) } }
-      .overlay(alignment: .top) {
-        if glacier {
-          shape.fill(LinearGradient(colors: [.white.opacity(0.69), .white.opacity(0.27)],
-            startPoint: .top, endPoint: .bottom)).frame(height: 15).padding(.horizontal, 7).padding(.top, 2.5)
-        }
-      }
-      .overlay(shape.strokeBorder(.white.opacity(glacier || contrast == .increased ? 0.75 : 0.34),
-                                  lineWidth: glacier ? 1.2 : contrast == .increased ? 1 : 0.7))
-      .clipShape(shape)
+    let shape = UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 10,
+      bottomTrailingRadius: 10, topTrailingRadius: 4, style: .continuous)
+    let colors = theme.lip.enumerated().map { index, hex in
+      rgb(hex).opacity(index == 0 && !solid && contrast != .increased ? 0.93 : 1)
+    }
+    let border = contrast == .increased ? (theme == .standard ? Color.white : theme.ink) : .white.opacity(0.48)
+    shape.fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+      .overlay { Texture(theme: theme).clipShape(shape) }
+      .overlay(shape.strokeBorder(border, lineWidth: contrast == .increased ? 1.2 : 0.6))
+      .frame(width: 57, height: 24)
+      .shadow(color: .black.opacity(0.32), radius: 1.4, y: -1)
       .allowsHitTesting(false).accessibilityHidden(true)
+  }
+}
+
+struct EdgeTabShape: Shape {
+  func path(in rect: CGRect) -> Path {
+    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+      CGPoint(x: rect.minX + x * rect.width / 51, y: rect.minY + y * rect.height / 83)
+    }
+    var path = Path()
+    path.move(to: point(51, 0))
+    path.addCurve(to: point(39, 12), control1: point(51, 7), control2: point(46, 12))
+    path.addLine(to: point(20, 12))
+    path.addQuadCurve(to: point(0, 32), control: point(0, 12))
+    path.addLine(to: point(0, 51))
+    path.addQuadCurve(to: point(20, 71), control: point(0, 71))
+    path.addLine(to: point(39, 71))
+    path.addCurve(to: point(51, 83), control1: point(46, 71), control2: point(51, 76))
+    // Filling closes the right edge. Leave it unstroked against the display.
+    return path
+  }
+}
+
+struct EdgeBackground: View {
+  let theme: TrayTheme
+  var body: some View {
+    HandleSurface(theme: theme, shape: EdgeTabShape()).frame(width: 51, height: 83)
   }
 }
 

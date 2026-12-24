@@ -136,7 +136,7 @@ import ScreenCaptureKit
         precondition(c.delay == .ten && c.model.all.isEmpty)
         if mode == "full" {
           let phases: [(WelcomeTour.Phase, Int)] = [
-            (.flight, 265), (.batch, 510), (.copy, 365), (.copied, 225), (.capsule, 350),
+            (.flight, 265), (.batch, 510), (.copy, 365), (.copied, 225), (.handle, 350),
             (.open, 660), (.grab, 310), (.drag, 315), (.drop, 470), (.settings, 425),
             (.glacier, 660), (.timing, 880),
           ]

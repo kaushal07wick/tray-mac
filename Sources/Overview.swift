@@ -1,16 +1,18 @@
 import SwiftUI
 
-// Freeze the contents while the pointer travels from the capsule to a drag target.
+// Freeze the contents while the pointer travels from the handle to a drag target.
 struct Overview {
+  let dock: CGRect
   let screenshot: Shot?
   let airDrop: Batch?
   let files: [URL]
   var frame: CGRect {
     let side = airDrop != nil || !files.isEmpty
     let width: CGFloat = screenshot == nil ? 154 : side ? 396 : 218
-    return CGRect(x: DockLayout.frame.maxX - width, y: DockLayout.frame.minY - 190, width: width, height: 174)
+    return CGRect(x: DockLayout.previewRight - width, y: dock.minY - 190, width: width, height: 174)
   }
-  init?(groups: [Batch], recent: [URL]) {
+  init?(groups: [Batch], recent: [URL], dock: CGRect) {
+    self.dock = dock
     screenshot = groups.first(where: { !$0.phone })?.shots.first
     airDrop = groups.first(where: { $0.phone })
     files = airDrop == nil ? Array(recent.lazy.filter { !Folders.isImage($0) }.prefix(3)) : []
@@ -26,7 +28,7 @@ extension Controller {
       if model.overview != nil { model.overview = nil }
       return
     }
-    let overDock = Capsule().path(in: DockLayout.frame).contains(p)
+    let overDock = model.overDock(p)
     if let overview = model.overview {
       if overDock || overview.frame.insetBy(dx: -6, dy: -5).contains(p) {
         overviewDeadline = nil
@@ -39,7 +41,7 @@ extension Controller {
       overviewDeadline = nil
     } else if let start = overviewDeadline {
       if now >= start {
-        let items = Overview(groups: model.groups, recent: recentFiles.urls)
+        let items = Overview(groups: model.groups, recent: recentFiles.urls, dock: model.closedFrame)
         overviewDeadline = items == nil ? .infinity : nil
         withAnimation(model.flow) { model.overview = items }
       }

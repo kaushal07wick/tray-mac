@@ -79,6 +79,7 @@ final class TrayPanel: NSPanel {
     return w
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
+    model.shape = TrayShape.read(preferences)
     model.theme = TrayTheme.read(preferences)
     model.autoCopy = preferences.bool(forKey: Self.autoCopyKey)
     model.host = self
@@ -367,21 +368,21 @@ final class TrayPanel: NSPanel {
     screen = a[((a.firstIndex(of: screen) ?? 0) + 1) % a.count]
     adjust()
   }
-  private static let positionKey = "trayPosition"
+  private var positionKey: String { model.shape == .edge ? "edgeTabPosition" : "trayPosition" }
   func saveTrayPosition() {
     let frame = screen.frame
     preferences.set([frame.maxX - tray.frame.maxX, tray.frame.minY - frame.minY],
-                    forKey: Self.positionKey)
+                    forKey: positionKey)
   }
   func dragTray(by delta: CGSize) {
     if model.overview != nil { hideOverview() }
-    // The gesture is local to the moving capsule, so each delta is the remaining distance.
+    // Each gesture delta is relative to the moving handle.
     placeTray(at: CGPoint(x: tray.frame.minX + delta.width, y: tray.frame.minY - delta.height))
   }
   private func placeTray(at origin: CGPoint) {
     let visible = screen.visibleFrame
-    // Allow the capsule beside the Dock, leaving room above and to the left for the Inbox.
-    let x = max(visible.minX, min(origin.x, visible.maxX - size.width))
+    let right = visible.maxX - size.width
+    let x = model.shape == .edge ? right : max(visible.minX, min(origin.x, right))
     let y = max(screen.frame.minY + 4 - DockLayout.bottom, min(origin.y, visible.maxY - 360))
     let room = visible.maxY - y
     if model.room != room { model.room = room }
@@ -395,7 +396,7 @@ final class TrayPanel: NSPanel {
     if !NSScreen.screens.contains(screen) { screen = NSScreen.main ?? NSScreen.screens[0] }
     let f = screen.visibleFrame
     if welcome != nil { placeWelcome() }
-    if let offset = preferences.array(forKey: Self.positionKey) as? [CGFloat], offset.count == 2 {
+    if let offset = preferences.array(forKey: positionKey) as? [CGFloat], offset.count == 2 {
       placeTray(at: CGPoint(x: screen.frame.maxX - size.width - offset[0],
                             y: screen.frame.minY + offset[1]))
     } else {

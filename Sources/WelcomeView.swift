@@ -21,6 +21,7 @@ struct WelcomeView: View {
     GeometryReader { frame in
       let w = frame.size.width
       let h = frame.size.height
+      let dock = tour.samples.closedFrame.offsetBy(dx: w - size.width, dy: h - size.height)
       ZStack(alignment: .topLeading) {
         if phase >= .flight {
           Color.black.opacity(phase >= .batch && phase < .done ? 0.25 : 0)
@@ -28,19 +29,19 @@ struct WelcomeView: View {
             .allowsHitTesting(false).accessibilityHidden(true)
             .opacity(phase >= .landed ? 1 : 0)
             .frame(width: w, height: h, alignment: .bottomTrailing)
-          TourIllustration(tour: tour, width: w, height: h)
+          TourIllustration(tour: tour, width: w, height: h, dock: dock)
         }
         if phase < .landed {
           let flying = phase == .flight && !reduced
           ZStack {
-            Color.clear.frame(width: flying ? 88 : 360, height: flying ? 41 : tour.cardHeight)
-              .welcomeGlass(flying ? 21 : 29)
+            Color.clear.frame(width: flying ? dock.width : 360, height: flying ? dock.height : tour.cardHeight)
+              .welcomeGlass(flying ? 14 : 29)
             if phase < .fading { intro.transition(.opacity.animation(.easeOut(duration: 0.12))) }
             Image(nsImage: NSApplication.shared.applicationIconImage)
               .resizable().frame(width: flying ? 26 : 84, height: flying ? 26 : 84)
               .offset(y: flying ? 0 : 65 - tour.cardHeight / 2)
           }
-          .position(x: flying ? w - 66 : w / 2, y: flying ? h - 41.5 : h / 2)
+          .position(x: flying ? dock.midX : w / 2, y: flying ? dock.midY : h / 2)
           .animation(reduced ? nil : .timingCurve(0.3, 0, 0.2, 1, duration: 0.55), value: flying)
         }
         if tour.playing && phase >= .landed {
@@ -123,15 +124,21 @@ private struct TourIllustration: View {
   @ObservedObject var tour: WelcomeTour
   let width: CGFloat
   let height: CGFloat
+  let dock: CGRect
   private var phase: WelcomeTour.Phase { tour.phase }
   private var model: Model { tour.samples }
-  private var dock: CGPoint { CGPoint(x: width - 66, y: height - 41.5) }
+  private var inbox: CGRect {
+    model.inboxFrame.offsetBy(dx: width - size.width, dy: height - size.height)
+  }
   private var grip: CGPoint {
-    let h = model.all.first.map { model.tileSize($0, count: 1).height } ?? 150
-    return CGPoint(x: width - 360, y: height - DockLayout.panelInset - model.panelHeight + 87 + h)
+    var aboveBatch = model.pocketHeaderHeight
+    if aboveBatch == 0, let first = model.all.first {
+      aboveBatch = model.tileSize(first, count: 1).height + 12
+    }
+    return CGPoint(x: inbox.minX + 28, y: inbox.minY + aboveBatch + 72)
   }
   private var destination: CGPoint {
-    CGPoint(x: max(112, width - 645), y: height - DockLayout.panelInset - model.panelHeight / 2)
+    CGPoint(x: max(112, inbox.minX - 263), y: inbox.midY)
   }
   private var dragTarget: CGPoint { phase < .drag ? grip : destination }
   var body: some View {
@@ -153,16 +160,19 @@ private struct TourIllustration: View {
           .position(x: rect.minX - 111, y: rect.midY)
         if phase == .copy { pointer(x: rect.midX + 15, y: rect.midY + 6) }
       }
-      if phase == .capsule {
-        Capsule().stroke(.white.opacity(0.78), lineWidth: 1).frame(width: 98, height: 51).position(
-          dock)
+      if phase == .handle {
+        let ring = dock.insetBy(dx: -5, dy: -5)
+          .intersection(CGRect(x: 0, y: 0, width: width, height: height))
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+          .strokeBorder(.white.opacity(0.78), lineWidth: 1)
+          .frame(width: ring.width, height: ring.height).position(x: ring.midX, y: ring.midY)
         HStack {
           Text("Recent captures")
           Image(systemName: "arrow.right").foregroundStyle(actionBlue)
         }
         .fontWeight(.medium).padding(.horizontal, 14).frame(height: 38).welcomeGlass(20)
-        .position(x: dock.x - 146, y: dock.y)
-        pointer(x: dock.x + 12, y: dock.y + 7)
+        .position(x: dock.minX - 102, y: dock.midY)
+        pointer(x: dock.midX + 5, y: dock.midY + 7)
       }
       if phase >= .lift && phase <= .drop {
         dropTarget.position(destination)
@@ -176,9 +186,9 @@ private struct TourIllustration: View {
       if phase == .settings {
         HStack {
           Image(systemName: "arrow.up").foregroundStyle(actionBlue)
-          Text("Theme & preview time").fontWeight(.medium)
+          Text("Shape, theme & preview time").fontWeight(.medium)
         }.padding(.horizontal, 14).frame(height: 39).welcomeGlass(20)
-          .position(x: min(width - 108, max(108, tour.menuX + 75)), y: 33)
+          .position(x: min(width - 130, max(130, tour.menuX + 94)), y: 33)
         pointer(x: tour.menuX - 4, y: 6)
       }
       if phase >= .menu && phase <= .timing { menu }
@@ -224,6 +234,7 @@ private struct TourIllustration: View {
         .offset(x: 20, y: -15)
     }
   }
+  private let rowHeight: CGFloat = 29
   private func row(
     _ title: String, selected: Bool = false, checked: Bool = false, detail: String? = nil
   ) -> some View {
@@ -238,23 +249,24 @@ private struct TourIllustration: View {
         Text(detail).font(.system(size: 12)).opacity(0.72)
         Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
       }
-    }.padding(.horizontal, 9).frame(height: 29)
+    }.padding(.horizontal, 9).frame(height: rowHeight)
       .foregroundStyle(selected ? Color.white : .black.opacity(0.88))
       .background(selected ? actionBlue : Color.clear, in: .rect(cornerRadius: 8))
   }
   private var menu: some View {
     let timing = phase == .timing
+    let options = timing ? PreviewDelay.allCases.count : TrayTheme.allCases.count
+    let submenuTop: CGFloat = 11 + rowHeight * (timing ? 2 : 1)
     let left = tour.menuX > width / 2
     let center =
       left
       ? min(width - 120, max(328, tour.menuX - 64)) : max(120, min(width - 328, tour.menuX + 64))
     return ZStack(alignment: .topLeading) {
       VStack(spacing: 0) {
-        row("Theme", selected: !timing, detail: tour.theme.rawValue)
-        row(
-          "Hide Preview After", selected: timing,
-          detail: tour.delay == .never ? "Never" : "\(tour.delay.rawValue)s")
-      }.padding(5).frame(width: 218).welcomeGlass(15).position(x: center, y: 40)
+        row("Shape", detail: model.shape.rawValue)
+        row("Theme", selected: !timing, detail: model.theme.rawValue)
+        row("Hide Preview After", selected: timing, detail: tour.delay.shortTitle)
+      }.padding(5).frame(width: 218).welcomeGlass(15).position(x: center, y: 11 + rowHeight * 1.5)
       VStack(spacing: 0) {
         if timing {
           ForEach(PreviewDelay.allCases, id: \.rawValue) { option in
@@ -264,11 +276,11 @@ private struct TourIllustration: View {
           ForEach(TrayTheme.allCases, id: \.rawValue) { option in
             row(
               option.rawValue, selected: phase == .glacier && option == .glacier,
-              checked: option == tour.theme)
+              checked: option == model.theme)
           }
         }
       }.padding(5).frame(width: 206).welcomeGlass(15)
-        .position(x: center + (left ? -212 : 212), y: timing ? 98 : 11 + CGFloat(TrayTheme.allCases.count) * 14.5)
+        .position(x: center + (left ? -216 : 216), y: submenuTop + rowHeight * CGFloat(options) / 2)
     }
   }
 }

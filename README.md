@@ -44,13 +44,18 @@ The command builds the new version, closes Tray, backs up the old app and reopen
 
 ## Using Tray
 
-Drag a new preview directly into another app. It appears above the capsule for 10 seconds by default. Hovering or dragging gives you more time. Click the capsule to reopen the Inbox, or drag the capsule itself to move Tray. Tray remembers its position.
+Drag a new preview directly into another app. It stays visible for 10 seconds by default. Hovering or dragging gives you more time. Click Tray to reopen the Inbox.
 
-When the preview is gone, hover over the capsule for a quarter second. Drag the latest screenshot or the stack of AirDrop images, or click either one to browse its tab. If you haven’t received an AirDrop, you can drag individual files from the fan of Finder icons instead. Move over an icon to see its filename.
+Open **Shape** in the menu bar to choose how Tray sits on your desktop. Tray remembers each shape’s position separately.
+
+- **Pocket** is the default. Drag the photos at the top into another app to copy the latest image. Drag the bottom lip to move Tray.
+- **Edge Tab** stays on the right edge of the usable screen area. Drag it up or down to move it.
+
+When the preview is gone, hover over Tray for a quarter second. Drag the latest screenshot or the stack of AirDrop images, or click either one to browse its tab. If you haven’t received an AirDrop, you can drag individual files from the fan of Finder icons instead. Move over an icon to see its filename.
 
 **Screenshots** shows all captures and imported images. **Files** lists recent files, folders, ZIPs, images and screen recordings from Downloads and your screenshot folder. Click a row to reveal it in Finder, drag to copy, or use the copy button. The × removes the link from Files and leaves the original alone. **AirDrop** shows just the images received by AirDrop.
 
-Drop images, files or folders onto the capsule or Inbox from Finder or another app. Tray can also receive image data, promised images and direct HTTPS image links from browsers. If a sign-in page or private email won’t share an attachment, use **Copy Image**, open Tray and press **⌘V**. You can also save the image and drag it from Finder.
+Drop images, files or folders onto Tray or the Inbox from Finder or another app. Tray can also receive image data, promised images and direct HTTPS image links from browsers. If a sign-in page or private email won’t share an attachment, use **Copy Image**, open Tray and press **⌘V**. You can also save the image and drag it from Finder.
 
 Hover over a thumbnail and click its circle to select it, then drag the whole selection or press ⌘C. Drag an AirDrop batch by its header.
 
@@ -60,7 +65,7 @@ Hover over a thumbnail and click its circle to select it, then drag the whole se
 - **Close Downloads After AirDrop** is optional and off by default. Turning it on requests permission to control Finder. You can decline and still collect, copy and drag images.
 - **Two screenshot previews?** Press ⌘⇧5, open Options and turn off Show Floating Thumbnail. Tray watches saved files, so the system thumbnail may delay the preview. Use a folder as the capture destination. Clipboard-only captures can be pasted into the Inbox.
 
-The automatic tour uses sample images and leaves your clipboard alone. Click or press Escape to skip it. Open the menu bar icon to see the current theme and timeout. **Default** uses the light glass panel and dark capsule shown in the video. **Theme** also offers Glacier, Midnight, Sunset, Sage and Espresso. **Hide Preview After** changes the timeout.
+The automatic tour uses sample images and leaves your clipboard alone. Click or press Escape to skip it. The menu bar shows the current shape, theme and preview timeout. **Theme** offers Default, Glacier, Midnight, Sunset, Sage and Espresso. **Hide Preview After** changes the timeout.
 
 ## Files and privacy
 

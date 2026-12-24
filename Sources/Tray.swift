@@ -282,7 +282,7 @@ struct Gallery: View {
       }
     }.frame(maxWidth: .infinity)
   }
-  var body: some View {
+  private var contents: some View {
     VStack(spacing: 0) {
       HStack(spacing: 6) {
         HStack(spacing: 0) {
@@ -306,10 +306,10 @@ struct Gallery: View {
         }.buttonStyle(Tactile())
           .opacity(m.filter == .files ? 0 : 1).disabled(m.filter == .files).accessibilityHidden(m.filter == .files)
       }.padding(.horizontal, 15).frame(height: 56)
-      let rows = m.lines
+      let rows = m.lines.dropFirst(m.pocketShot == nil ? 0 : 1)
       if m.filter == .files, let files = m.host?.recentFiles {
         RecentList(files: files, m: m)
-      } else if rows.isEmpty {
+      } else if rows.isEmpty && m.pocketShot == nil {
         Text("Drop images here").font(.system(size: 14)).foregroundStyle(.secondary).frame(
           maxWidth: .infinity, maxHeight: .infinity)
       } else {
@@ -347,8 +347,26 @@ struct Gallery: View {
         Divider()
         SelectionBar(m: m).padding(.leading, 21).padding(.trailing, 13).frame(height: 43)
       }
-    }.frame(width: 360, height: m.panelHeight)
-      .background { ThemePanel(theme: m.theme) }
+    }.frame(width: 360, height: m.galleryHeight)
+  }
+  var body: some View {
+    VStack(spacing: 0) {
+      if let shot = m.pocketShot {
+        ZStack(alignment: .bottom) {
+          HandleSurface(theme: m.theme, shape: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .frame(width: 348, height: 110).padding(18)
+            .mask {
+              // Keep the back rim out of the translucent tab bar.
+              Rectangle().subtracting(
+                RoundedRectangle(cornerRadius: 26, style: .continuous).inset(by: 12).offset(y: 91))
+            }
+            .padding(-18).offset(y: 25)
+          Thumb(m: m, items: [shot], w: 226, h: 124).padding(.bottom, 10)
+        }
+      }
+      contents.padding(.bottom, m.footerHeight)
+        .background { ThemePanel(theme: m.theme) }
+    }
       .overlay {
         if m.acceptingDrop {
           RoundedRectangle(cornerRadius: 26).strokeBorder(Color.accentColor, lineWidth: 2)
@@ -356,60 +374,6 @@ struct Gallery: View {
         }
       }
       .environment(\.colorScheme, m.theme.dark ? .dark : .light)
-  }
-}
-private struct Miniatures: View {
-  var hovered: Bool
-  @ObservedObject var m: Model
-  private struct Mini: Identifiable {
-    let id: Int
-    let image: NSImage
-    let bounds: CGSize
-    let angle: Double
-    let x: CGFloat
-  }
-  private var cards: [Mini] {
-    let shots = Array(m.all.prefix(3).reversed())
-    let images = shots.map { $0.preview }
-    let sizes = images.map { im -> CGSize in
-      let aspect = im.size.width / im.size.height
-      if aspect < 0.82 { return CGSize(width: 16, height: 26) }
-      if aspect > 1.18 { return CGSize(width: 28, height: 21) }
-      return CGSize(width: 24, height: 24)
-    }
-    guard let front = sizes.last else { return [] }
-    let extra = min(44 - front.width - 2, CGFloat(shots.count - 1) * 12)
-    let advance = extra / CGFloat(max(1, shots.count - 1))
-    return shots.indices.map { i in
-      let progress = Double(i) - Double(shots.count - 1) / 2
-      let x = CGFloat(i) * advance + (sizes[i].width - front.width - extra) / 2
-      return Mini(
-        id: shots[i].id, image: images[i], bounds: sizes[i],
-        angle: progress * (shots.count == 2 ? 9 : 6), x: x)
-    }
-  }
-  var body: some View {
-    let visible = cards
-    ZStack {
-      ForEach(visible) { mini in
-        let shape = RoundedRectangle(
-          cornerRadius: min(5, mini.bounds.width * 0.25), style: .continuous)
-        Image(nsImage: mini.image).resizable().interpolation(.high).scaledToFill()
-          .frame(width: mini.bounds.width + 2, height: mini.bounds.height + 2)
-          .clipShape(shape)
-          .overlay(shape.strokeBorder(.white.opacity(hovered ? 0.69 : 0.54), lineWidth: 0.75))
-          .compositingGroup()
-          .shadow(color: .black.opacity(0.22), radius: 0.8, y: 0.5)
-          .rotationEffect(.degrees(mini.angle)).offset(x: mini.x)
-          .transition(
-            m.reduced
-              ? .opacity
-              : .asymmetric(
-                insertion: .scale(scale: 0.84).combined(with: .offset(x: 6)).combined(
-                  with: .opacity), removal: .opacity))
-      }
-
-    }.frame(width: 44, height: 30).accessibilityHidden(true)
   }
 }
 struct Pose {
@@ -638,6 +602,7 @@ struct ReturnFlight: View {
   let kind: Int
   let event: Model.Exit
   let rect: CGRect
+  let target: CGRect
   let images: [NSImage]
   var body: some View {
     TimelineView(.animation(minimumInterval: 1.0 / 120)) { _ in
@@ -646,8 +611,8 @@ struct ReturnFlight: View {
       let q = 1 - p
       let w = rect.width * (1 - 0.8 * p)
       let h = rect.height * (1 - 0.8 * p)
-      let x = rect.midX * q + (DockLayout.frame.midX - 9) * p
-      let y = rect.midY * q + DockLayout.frame.midY * p
+      let x = rect.midX * q + target.midX * p
+      let y = rect.midY * q + target.midY * p
       let fan: Double = event.spread ? q * q : 0
       let ratio = images[0].size.width / images[0].size.height
       let iw = min(w, h * ratio)
@@ -706,7 +671,7 @@ struct RecentLayer: View {
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
       if let url = m.floatingFile {
-        let rect = DockLayout.fileFrame
+        let rect = m.fileFrame
         FloatingFile(url: url, m: m) {
           if m.latestFile == url { m.presentFile(nil) }
         }
@@ -717,9 +682,9 @@ struct RecentLayer: View {
       if let e = m.departing {
         ReturnFlight(
           kind: m.fanStyle, event: e, rect: m.stickyRect(e.batch),
-          images: e.batch.shots.prefix(3).map { $0.preview }
+          target: m.closedFrame, images: e.batch.shots.prefix(3).map { $0.preview }
         )
-        .frame(width: 410, height: size.height).id(e.batch.id).transition(.identity)
+        .frame(width: DockLayout.previewRight, height: size.height).id(e.batch.id).transition(.identity)
       }
       if let b = m.floating {
         let r = m.stickyRect(b)
@@ -742,7 +707,7 @@ struct RecentLayer: View {
               .transition(m.reduced ? .opacity : .opacity.combined(with: .offset(y: 3)))
           }
         }
-        .padding(.trailing, 410 - r.maxX)
+        .padding(.trailing, DockLayout.previewRight - r.maxX)
         .padding(.bottom, size.height - r.maxY)
         .id(b.id)
         .transition(
@@ -750,120 +715,131 @@ struct RecentLayer: View {
             ? .opacity
             : .asymmetric(insertion: arrive, removal: .opacity.animation(.easeOut(duration: 0.09))))
       }
-    }.frame(width: 410, height: m.canvasHeight, alignment: .bottomTrailing)
+    }.frame(width: DockLayout.previewRight, height: m.canvasHeight, alignment: .bottomTrailing)
   }
 }
-private struct CapsulePress: ButtonStyle {
-  let reduceMotion: Bool
-  let theme: TrayTheme
-  func makeBody(configuration: Configuration) -> some View {
-    let down = configuration.isPressed
-    return configuration.label
-      .background {
-        ThemeCapsule(theme: theme)
-          .glassEffect(theme == .standard ? .regular.interactive() : .identity, in: .capsule)
-          .shadow(color: .black.opacity(0.24), radius: 6, y: 3)
-      }
-      .environment(\.colorScheme, .dark)
-      .scaleEffect(down && !reduceMotion ? 0.98 : 1)
-      .animation(
-        down || reduceMotion ? .easeOut(duration: 0.075) : .spring(duration: 0.18, bounce: 0.035),
-        value: down
-      )
-      .contentShape(Capsule())
-  }
-}
-
 private struct DockControl: View {
-  @State private var hovered = false
   @ObservedObject var m: Model
-  private var labelSwap: AnyTransition {
-    .asymmetric(
-      insertion: .opacity.animation(.easeOut(duration: 0.09).delay(0.02)),
-      removal: .opacity.animation(.easeOut(duration: 0.085)))
+  @State private var hovered = false
+  private var edge: Bool { m.shape == .edge }
+  private var open: Bool { m.mode == 2 }
+  private var ink: Color { m.theme == .standard ? .white : m.theme.ink }
+
+  private var miniatures: some View {
+    let shots = Array(m.groups.lazy.flatMap(\.shots).prefix(3))
+    let lift = hovered && !m.reduced && !open
+    return ZStack {
+      if shots.isEmpty {
+        Image(systemName: "rectangle.stack.fill").font(.system(size: 16)).foregroundStyle(ink)
+      }
+      ForEach(Array(shots.enumerated()), id: \.element.id) { index, shot in
+        let side: CGFloat = index == 0 ? 0 : index == 1 ? 1 : -1
+        let landscape = m.ratio(shot) >= 1
+        let tile = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        Image(nsImage: shot.preview).resizable().interpolation(.high).scaledToFill()
+          .frame(width: landscape ? 27 : 18, height: landscape ? 23 : 28)
+          .clipShape(tile).overlay(tile.strokeBorder(.white.opacity(0.7), lineWidth: 0.75))
+          .shadow(color: .black.opacity(0.3), radius: 1.25, y: 0.75)
+          .rotationEffect(.degrees(side * (lift ? 14 : 10)))
+          .offset(x: side * (lift ? 14 : 12), y: index == 0 ? (lift ? -4 : 0) : 1)
+          .zIndex(Double(-index))
+      }
+    }.frame(width: 44, height: 30).accessibilityHidden(true)
   }
-  var compact: some View {
-    return Button {
-      if m.mode == 0 { m.show() } else { m.fold() }
-    } label: {
-      HStack(spacing: 7) {
-        if m.mode == 0 {
-          Group {
-            if m.groups.isEmpty {
-              Image(systemName: "rectangle.stack").font(.system(size: 15, weight: .medium))
-            } else {
-              Miniatures(hovered: hovered, m: m)
-            }
-          }.transition(labelSwap)
-        } else {
-          Text("Collapse").font(.system(size: 12.5, weight: .semibold)).transition(labelSwap)
+
+  @ViewBuilder private var handle: some View {
+    if edge {
+      EdgeBackground(theme: m.theme)
+        .overlay {
+          VStack(spacing: 3) {
+            miniatures.scaleEffect(0.84)
+            Image(systemName: "chevron.left").font(.system(size: 9, weight: .semibold))
+              .rotationEffect(.degrees(open ? 180 : 0))
+          }
         }
-        Image(systemName: "chevron.up").font(.system(size: 9.5, weight: .semibold))
-          .rotationEffect(.degrees(m.mode == 0 ? 0 : 180))
-      }.frame(width: m.dockFrame.width, height: m.dockFrame.height)
-        .foregroundStyle(m.theme == .standard ? .white : m.theme.ink)
-        .shadow(color: m.theme == .standard ? .black.opacity(0.45) : .clear, radius: 1.6, y: 0.5)
-        .background {
-          // Light the glass behind the previews without washing out their colors.
-          Capsule()
-            .fill(LinearGradient(
-              colors: [.white.opacity(0.12), .white.opacity(0.05)],
-              startPoint: .top, endPoint: .bottom))
-            .overlay {
-              Capsule().strokeBorder(
-                LinearGradient(colors: [.white.opacity(0.23), .clear], startPoint: .top, endPoint: .bottom),
-                lineWidth: 0.7)
-            }
-            .opacity(hovered && m.mode == 0 ? 1 : 0)
-            .allowsHitTesting(false)
+        .overlay {
+          if m.acceptingDrop { EdgeTabShape().stroke(Color.accentColor, lineWidth: 2) }
         }
-        .contentShape(Capsule())
-    }.buttonStyle(CapsulePress(reduceMotion: m.reduced, theme: m.theme)).accessibilityLabel(
-      m.mode == 0 ? "Open Inbox" : "Collapse")
-  }
-  var body: some View {
-    compact
-      .highPriorityGesture(
-        DragGesture(minimumDistance: 4)
-          .onChanged { m.host?.dragTray(by: $0.translation) }
-          .onEnded { _ in m.host?.saveTrayPosition() }
-      )
+        .contentShape(EdgeTabShape())
+    } else if open {
+      Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(m.theme.ink)
+        .frame(width: m.dockFrame.width, height: m.dockFrame.height)
+        .contentShape(Rectangle())
+    } else {
+      ZStack {
+        PocketBack(theme: m.theme).offset(y: 5)
+        miniatures.offset(y: -7)
+        PocketLip(theme: m.theme)
+          .overlay { Image(systemName: "chevron.up").font(.system(size: 9, weight: .semibold)) }
+          .offset(y: 13)
+      }
+      .frame(width: m.closedFrame.width, height: m.closedFrame.height)
+      .contentShape(.rect(cornerRadius: 10))
       .overlay {
-        if m.acceptingDrop { Capsule().strokeBorder(Color.accentColor, lineWidth: 2).allowsHitTesting(false) }
-      }
-      .accessibilityHint("Click to open or close. Drag to move Tray. Drop files here.")
-      .onHover { inside in
-        withAnimation(m.reduced ? nil : .easeInOut(duration: inside ? 0.135 : 0.185)) {
-          hovered = inside
+        if m.acceptingDrop {
+          RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 2)
         }
       }
-      .padding(.bottom, DockLayout.bottom).zIndex(3)
+    }
+  }
+
+  var body: some View {
+    Button {
+      if open { m.fold() } else { m.show() }
+    } label: {
+      handle.foregroundStyle(ink).brightness(hovered ? 0.04 : 0)
+    }
+    .buttonStyle(.plain)
+    .highPriorityGesture(
+      DragGesture(minimumDistance: 4)
+        .onChanged { m.host?.dragTray(by: $0.translation) }
+        .onEnded { _ in m.host?.saveTrayPosition() }
+    )
+    .accessibilityLabel(open ? "Collapse" : "Open Inbox")
+    .accessibilityHint(edge ? "Drag up or down to move Tray." : "Drag the bottom to move Tray.")
+    .overlay(alignment: .top) {
+      if !edge, !open, !m.unfolded, let shot = m.groups.first?.shots.first {
+        Grab(shots: [shot], showHand: true, drop: { m.dropped([shot], $0) }) { m.show() }
+          .frame(width: 48, height: 26)
+          .accessibilityLabel("Drag latest image or open Inbox")
+          .transition(.identity)
+      }
+    }
+    .onHover { inside in withAnimation(m.small) { hovered = inside } }
+    .padding(.trailing, size.width - m.dockFrame.maxX)
+    .padding(.bottom, size.height - m.dockFrame.maxY)
   }
 }
 struct Tray: View {
   @ObservedObject var m: Model
   var entrance: AnyTransition {
     guard !m.reduced else { return .opacity }
+    if m.shape == .edge { return .move(edge: .trailing).combined(with: .opacity) }
     let move = AnyTransition.scale(scale: 0.94, anchor: .bottomTrailing)
       .combined(with: .offset(y: 6)).combined(with: .opacity)
     return .asymmetric(insertion: move, removal: move.animation(.easeInOut(duration: 0.18)))
   }
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
-      RecentLayer(m: m)
+      RecentLayer(m: m).padding(.trailing, DockLayout.trailing)
       if let items = m.overview {
         TrayOverview(m: m, items: items)
+          .padding(.trailing, DockLayout.trailing)
           .padding(.bottom, size.height - items.frame.maxY)
           .transition(m.reduced ? .opacity : .scale(scale: 0.55, anchor: .bottomTrailing)
             .combined(with: .offset(y: 16)).combined(with: .opacity))
       }
       if m.mode == 2 {
-        Gallery(m: m).padding(.bottom, DockLayout.panelInset).transition(entrance)
+        Gallery(m: m)
+          .padding(.trailing, size.width - m.inboxFrame.maxX)
+          .padding(.bottom, DockLayout.bottom).transition(entrance)
       }
       if let message = m.notice {
         Text(message).font(.system(size: 13, weight: .medium)).padding(12).background(
           .regularMaterial, in: Capsule()
-        ).padding(.bottom, m.mode == 2 ? m.panelHeight + 85 : 305).allowsHitTesting(false)
+        ).padding(.bottom, m.mode == 2 ? m.panelHeight + 35 : 305)
+          .padding(.trailing, DockLayout.trailing).allowsHitTesting(false)
       }
       if let bar = m.stackBar {
         SelectionBar(m: m)
@@ -872,12 +848,12 @@ struct Tray: View {
           .background(.white.opacity(0.30), in: Capsule())
           .glassEffect(.regular, in: Capsule())
           .environment(\.colorScheme, m.theme.dark ? .dark : .light)
-          .padding(.trailing, DockLayout.frame.maxX - bar.maxX)
-          .padding(.bottom, DockLayout.bottom)
+          .padding(.trailing, size.width - bar.maxX)
+          .padding(.bottom, size.height - bar.maxY)
           .transition(.opacity)
       }
       DockControl(m: m)
-    }.padding(.trailing, DockLayout.trailing).frame(
+    }.frame(
       width: size.width, height: m.canvasHeight, alignment: .bottomTrailing
     )
     .environment(\.colorScheme, .light)

@@ -46,7 +46,7 @@ private final class ClickTarget: NSPanel {
   tray.contentView?.layoutSubtreeIfNeeded()
   tray.contentView?.displayIfNeeded()
   let initial = tray.frame
-  let center = CGPoint(x: m.dockFrame.midX, y: size.height - m.dockFrame.midY)
+  let center = CGPoint(x: m.dockFrame.midX, y: size.height - m.dockFrame.maxY + 12)
   mouse(.leftMouseDown, tray, center)
   mouse(.leftMouseDragged, tray, CGPoint(x: center.x - 15, y: center.y - 10))
   mouse(.leftMouseDragged, tray, CGPoint(x: center.x - 18, y: center.y - 1000))
@@ -56,15 +56,29 @@ private final class ClickTarget: NSPanel {
   precondition(moved.minY + DockLayout.bottom == c.screen.frame.minY + 4)
   c.dragTray(by: CGSize(width: -10000, height: -10000))
   precondition(tray.frame.minX >= c.screen.visibleFrame.minX)
-  precondition(tray.frame.minY + DockLayout.panelInset + m.panelHeight <= c.screen.visibleFrame.maxY)
+  precondition(tray.frame.minY + DockLayout.bottom + m.panelHeight <= c.screen.visibleFrame.maxY)
   c.adjust()
+  precondition(tray.frame == moved)
+  let picker = c.trayMenu().item(withTitle: "Shape")!.submenu!
+  picker.performActionForItem(at: 1)
+  let edge = tray.frame
+  precondition(edge.maxX == c.screen.visibleFrame.maxX)
+  c.dragTray(by: CGSize(width: -200, height: -31))
+  c.saveTrayPosition()
+  let tab = tray.frame
+  precondition(tab.maxX == edge.maxX && tab.minY == edge.minY + 31)
+  picker.performActionForItem(at: 0)
+  precondition(tray.frame == moved)
+  picker.performActionForItem(at: 1)
+  precondition(tray.frame == tab)
+  picker.performActionForItem(at: 0)
   precondition(tray.frame == moved)
   m.room = room
   tray.setFrame(original, display: true)
   tray.alphaValue = 1
   // Let AppKit apply the offscreen frame and finish the drag before sending a new click.
   try? await Task.sleep(for: .milliseconds(32))
-  print("PASS dragging the capsule moves Tray without opening it, stays in bounds and restores position")
+  print("PASS Pocket drag, vertical Edge Tab movement, saved positions and screen bounds")
 
   // Keep focus acquisition and the synthetic click in one event turn. Waiting
   // while the panel is key lets a real click elsewhere dismiss it before the test.
@@ -73,7 +87,7 @@ private final class ClickTarget: NSPanel {
   tray.contentView?.displayIfNeeded()
   precondition(tray.isKeyWindow && m.mode == 2)
   precondition(m.hit(CGPoint(x: 200, y: 300)) && m.hit(CGPoint(x: 347, y: 596)))
-  precondition(!m.hit(CGPoint(x: 51, y: 561)) && !m.hit(CGPoint(x: 300, y: 568)))
+  precondition(!m.hit(CGPoint(x: 51, y: m.inboxFrame.maxY - 1)) && !m.hit(CGPoint(x: 300, y: 625)))
   let collapse = CGPoint(x: m.dockFrame.midX, y: size.height - m.dockFrame.midY)
   mouse(.leftMouseDown, tray, collapse)
   mouse(.leftMouseUp, tray, collapse)
@@ -87,7 +101,7 @@ private final class ClickTarget: NSPanel {
   tray.contentView?.layoutSubtreeIfNeeded()
   tray.contentView?.displayIfNeeded()
   precondition(tray.isKeyWindow && m.mode == 2)
-  print("PASS Collapse kept capsule onscreen, released focus and reopened")
+  print("PASS Collapse kept Pocket onscreen, released focus and reopened")
   mouse(.leftMouseDown, tray, CGPoint(x: 250, y: 530))
   mouse(.leftMouseUp, tray, CGPoint(x: 250, y: 530))
   precondition(m.mode == 2)
@@ -128,7 +142,7 @@ private final class ClickTarget: NSPanel {
   mouse(.leftMouseDown, target, p)
   precondition(m.mode == 0 && target.downs == 3 && m.all.map(\.id) == ids)
   print(
-    "PASS transparent padding, Escape x8, focus release, capsule still visible, Inbox contents preserved"
+    "PASS transparent padding, Escape x8, focus release, Pocket still visible, Inbox contents preserved"
   )
 
   m.receive(phones, phone: true)
@@ -145,7 +159,8 @@ private final class ClickTarget: NSPanel {
   print("PASS Shift range in AirDrop stack, Escape exits selection before collapsing")
   precondition(m.hit(CGPoint(x: 161, y: 465)) && m.hit(m.grid(full).closeCenter))
   precondition(m.hit(CGPoint(x: 402, y: 465)) && !m.hit(CGPoint(x: 185, y: 595)))
-  precondition(m.hit(CGPoint(x: 347, y: 596)) && !m.hit(CGPoint(x: 347, y: 565)))
+  precondition(m.hit(CGPoint(x: m.closedFrame.midX, y: m.closedFrame.midY)))
+  precondition(!m.hit(CGPoint(x: m.closedFrame.midX, y: m.closedFrame.minY - 3)))
   mouse(.leftMouseDragged, target, p)
   mouse(.leftMouseUp, target, p)
   m.dropped([full.shots[0]], .copy)

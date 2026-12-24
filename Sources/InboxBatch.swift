@@ -158,7 +158,7 @@ struct InboxBatch: View {
   }
 
   var body: some View {
-    let available = m.panelHeight - 56 - (m.choosing ? 44 : 0)
+    let available = m.galleryHeight - 56 - (m.choosing ? 44 : 0)
     let gap: CGFloat = open && count <= 3 && !showDivider ? 12 : 5
     let expandedHeight = count > 3 ? PhoneRow.gridHeight : PhoneRow.singleRowHeight
     VStack(spacing: 0) {

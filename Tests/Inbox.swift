@@ -86,7 +86,7 @@ import SwiftUI
       precondition(abs(bounds.minX - macEdges.minX) < 1 && abs(bounds.maxX - macEdges.maxX) < 1)
     }
   }
-  let dock = DockLayout.frame
+  let dock = m.closedFrame
   let dockCenter = CGPoint(x: dock.midX, y: dock.midY)
   precondition(m.hit(dockCenter) && m.hit(CGPoint(x: dock.minX + 2, y: dock.midY)))
   precondition(!m.hit(CGPoint(x: dock.minX - 2, y: dock.midY)))
@@ -96,7 +96,7 @@ import SwiftUI
   await settle()
   precondition(m.mode == 2 && m.hit(dockCenter))
   precondition(m.hit(CGPoint(x: dock.minX - 8, y: dock.midY)))
-  click(CGPoint(x: dock.midX, y: size.height - dock.midY))
+  click(CGPoint(x: m.dockFrame.midX, y: size.height - m.dockFrame.midY))
   await settle()
   precondition(m.mode == 0)
   let history = History(defaults: pref, directory: root.appending(path: "History"))
@@ -126,23 +126,64 @@ import SwiftUI
   controller.trackOverview(at: .zero, now: 1)
   controller.trackOverview(at: location, now: 1.1)
   precondition(m.overview != nil)
-  let latest = grabs(m.groups[0]).first { $0.showHand }!
+  let top = grabs(m.groups[0]).first { $0.showHand && $0.bounds.height == 26 }!
+  try verifyDrag(top, m.groups[0].shots)
+  let latest = grabs(m.groups[0]).first { $0.showHand && $0.bounds.height == 136 }!
   try verifyDrag(latest, m.groups[0].shots)
   click(center(latest))
   precondition(m.mode == 2 && m.overview == nil)
-  print("PASS live capsule hover, travel to AirDrop fan, source drags and click to open")
+  print("PASS Pocket hover, travel to AirDrop fan, source drags and click to open")
   precondition(m.expandedBatchID == m.groups[1].id && m.lines.count == 2)
   precondition(InboxTab.allCases.map(\.rawValue) == ["Screenshots", "Files", "AirDrop"])
   await settle()
   let settings = controller.trayMenu()
-  precondition(settings.items.prefix(2).map(\.title) == ["Theme", "Hide Preview After"])
-  precondition(settings.items[1].badge?.stringValue == "10s")
+  precondition(settings.items.prefix(3).map(\.title) == ["Shape", "Theme", "Hide Preview After"])
+  precondition(settings.items[2].badge?.stringValue == "10s")
+  let shapes = settings.item(withTitle: "Shape")!.submenu!
+  precondition(shapes.items.map(\.title) == ["Pocket", "Edge Tab"])
+  precondition(m.shape == .pocket && shapes.items[0].state == .on)
+  pref.set("Capsule", forKey: TrayShape.key)
+  precondition(TrayShape.read(pref) == .pocket)
+  m.theme = .midnight
+  await settle("pocket-open")
+  let ids = m.all.map(\.id)
+  for index in [1, 0] {
+    shapes.performActionForItem(at: index)
+    let style = TrayShape.allCases[index]
+    precondition(m.shape == style && TrayShape.read(pref) == style)
+    precondition(settings.items[0].badge?.stringValue == style.rawValue)
+    precondition(shapes.items.filter { $0.state == .on } == [shapes.items[index]])
+    precondition(m.theme == .midnight && m.all.map(\.id) == ids && m.mode == 2)
+    await settle(index == 1 ? "edge-open" : nil)
+    let control = m.dockFrame
+    precondition(m.hit(CGPoint(x: control.midX, y: control.midY)))
+    if style == .edge { precondition(control.maxX == m.inboxFrame.minX) }
+    click(CGPoint(x: control.midX, y: size.height - control.midY))
+    await settle(index == 1 ? "edge-closed" : "pocket-closed")
+    precondition(m.mode == 0)
+    let frame = m.dockFrame
+    let middle = CGPoint(x: frame.midX, y: frame.midY)
+    precondition(m.hit(middle) && !m.hit(CGPoint(x: frame.minX + 1, y: frame.minY + 1)))
+    if style == .edge {
+      precondition(frame.maxX == size.width && m.hit(CGPoint(x: frame.maxX - 1, y: frame.midY)))
+      controller.trackOverview(at: middle, now: 1)
+      controller.trackOverview(at: middle, now: 1.3)
+      precondition(m.overview!.frame.maxY < frame.minY)
+      click(CGPoint(x: middle.x, y: size.height - middle.y))
+    } else {
+      let grip = grabs(m.groups[0]).first { $0.showHand }!
+      click(center(grip))
+    }
+    await settle()
+    precondition(m.mode == 2 && m.overview == nil)
+  }
+  print("PASS two shape options, persistence, opening, collapse, curved hit testing and direct Pocket drag")
   let themes = settings.item(withTitle: "Theme")!.submenu!
   precondition(themes.items.map(\.title) == ["Default", "Glacier", "Midnight", "Sunset", "Sage", "Espresso"])
   for item in themes.items.reversed() {
     themes.performActionForItem(at: themes.index(of: item))
     precondition(TrayTheme.read(pref) == m.theme && item.title == m.theme.rawValue)
-    precondition(settings.items[0].badge?.stringValue == item.title)
+    precondition(settings.items[1].badge?.stringValue == item.title)
     precondition(themes.items.filter { $0.state == .on } == [item])
     await settle("theme-" + item.title)
     precondition(m.expandedBatchID == m.groups[1].id && m.all.count == 4)
@@ -176,7 +217,7 @@ import SwiftUI
   precondition(m.floatingFile == nil)
   m.show()
   await settle()
-  click(CGPoint(x: dock.maxX - 360 + 144, y: DockLayout.panelInset + m.panelHeight - 30))
+  click(CGPoint(x: dock.maxX - 360 + 144, y: DockLayout.bottom + m.panelHeight - 30))
   await settle("files")
   precondition(m.filter == .files && m.lines.isEmpty)
   let fileRows = tree(view).compactMap { $0 as? GrabView }.filter { $0.fileURL != nil && $0.bounds.height <= 49 }
@@ -194,7 +235,7 @@ import SwiftUI
   await settle("direct-drag")
   precondition(m.mode == 0 && m.floating?.shots.first?.file == macFixture[0].file)
   let floating = m.floating!
-  let grip = grabs(floating).first { $0.showHand }!
+  let grip = grabs(floating).first { $0.showHand && $0.bounds.height > 26 }!
   precondition(center(grip).y > size.height - dock.minY)
   try verifyDrag(grip, floating.shots)
   grip.didDrop?([])
@@ -322,7 +363,7 @@ import SwiftUI
   let newest = m.all[0], oldest = m.all[3]
   let firstTile = grabs(m.lines[0]).first { $0.shots.first?.id == newest.id }!
   let lastTile = grabs(m.lines[2]).first { $0.shots.first?.id == oldest.id }!
-  precondition(firstTile.bounds.width == 182)
+  precondition(firstTile.bounds.width == 226 && m.pocketShot?.id == newest.id)
   try verifyDrag(firstTile, [newest])
   click(center(firstTile), .command)
   await settle()
@@ -387,9 +428,9 @@ import SwiftUI
   m.receive([macFixture[1]], phone: false)
   m.receive(Array(files[5..<11]), phone: true)
   let stack = m.stickyRect(m.groups[0])
-  precondition(stack.midX + 7.5 == dock.midX && stack.width == 79 && stack.height == 172)
+  precondition(stack.maxY < dock.minY && stack.width == 79 && stack.height == 172)
   precondition(m.collapseRect(m.groups[0]).maxX <= size.width)
-  precondition(m.hit(dockCenter) && dock.width == 88 && dock.height == 41)
+  precondition(m.hit(dockCenter) && dock.width == 57 && dock.height == 51)
   await settle("dock")
   m.toggleSpread()
   await settle("sticky")
@@ -400,7 +441,7 @@ import SwiftUI
   m.fold()
   precondition(!m.unfolded)
   await settle()
-  print("PASS capsule press targets, sticky sizing and expanded batch handoff")
+  print("PASS Pocket press targets, sticky sizing and expanded batch handoff")
   m.show()
   await settle("aligned")
   let six = m.groups[0]
@@ -429,7 +470,7 @@ import SwiftUI
   click(places[5], .shift)
   precondition(m.selected == [mac.id, six.shots[5].id])
   await settle()
-  click(CGPoint(x: dock.maxX - 360 + 112, y: DockLayout.panelInset + 22))
+  click(CGPoint(x: dock.maxX - 360 + 112, y: DockLayout.bottom + m.footerHeight + 22))
   await settle("shift-clear")
   precondition(m.selected.isEmpty && m.choosing && m.all.map(\.id) == before)
   precondition(pref.data(forKey: History.key) == stored && m.all.allSatisfy { $0.file.current })
@@ -461,7 +502,7 @@ import SwiftUI
   for source in sources { try verifyDrag(source, m.chosen) }
   sources[0].didDrop?([])
   precondition(m.choosing && m.selected == [mac.id, phone.id])
-  click(CGPoint(x: dock.maxX - 59, y: DockLayout.panelInset + 22))
+  click(CGPoint(x: dock.maxX - 59, y: DockLayout.bottom + m.footerHeight + 22))
   await settle("selection-copied")
   precondition(m.confirmed(m.chosen) && m.selected.count == 2)
   try Checks.verify(board, m.chosen)

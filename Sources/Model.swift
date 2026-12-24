@@ -6,13 +6,7 @@ let size = CGSize(width: 432, height: 640)
 enum DockLayout {
   static let trailing: CGFloat = 22
   static let bottom: CGFloat = 21
-  static let width: CGFloat = 88
-  static let height: CGFloat = 41
-  static let frame = CGRect(
-    x: size.width - trailing - width, y: size.height - bottom - height, width: width, height: height)
-  static let collapseFrame = CGRect(x: frame.maxX - 104, y: frame.minY, width: 104, height: height)
-  static let panelInset = bottom + height + 11
-  static let fileFrame = CGRect(x: frame.maxX - 188, y: frame.minY - 130, width: 188, height: 116)
+  static let previewRight = size.width - trailing
 }
 enum InboxLayout {
   static let macWidth: CGFloat = 162
@@ -31,6 +25,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   @Published var demonstratingDrag = false
   @Published var acceptingDrop = false
   @Published var overview: Overview?
+  @Published var shape: TrayShape = .pocket
   @Published var theme: TrayTheme = .standard
   var history: History?
   func saveHistory() {
@@ -135,7 +130,10 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     didSet { updateRangePreview() }
   }
   @Published var room: CGFloat = size.height
-  var canvasHeight: CGFloat { max(size.height, StackGrid.heightLimit(room) + 116) }
+  private var gridInset: CGFloat { size.height - closedFrame.minY + 34 }
+  var canvasHeight: CGFloat {
+    max(size.height, StackGrid.heightLimit(room) + gridInset)
+  }
   // Keep pointer hit testing in sync without redrawing every card on each scroll event.
   private var gridScrollY: CGFloat?
   func didScroll(_ y: CGFloat, batch: Batch) {
@@ -255,17 +253,16 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   }
   var floating: Batch? { mode == 0 ? pending : nil }
   func stickyRect(_ b: Batch) -> CGRect {
-    let dock = DockLayout.frame
+    let dock = closedFrame
     if b.shots.count > 1 {
-      // Center the whole offset fan (15 points to the right), leaving room for Collapse.
-      return CGRect(x: dock.midX - 7.5 - 39.5, y: dock.minY - 22 - 172, width: 79, height: 172)
+      // Reserve the rightmost 32 points for the expanded stack's Collapse button.
+      return CGRect(x: size.width - 32 - 79, y: dock.minY - 22 - 172, width: 79, height: 172)
     }
     let r = ratio(b.shots[0])
     let h = min(149, 178 / r)
     let w = max(76, h * r)
     let height = max(76, h)
-    let x = min(dock.midX - w / 2, dock.maxX - w)
-    return CGRect(x: x, y: dock.minY - 29 - height, width: w, height: height)
+    return CGRect(x: DockLayout.previewRight - w, y: dock.minY - 20 - height, width: w, height: height)
   }
   func announce(_ b: Batch) {
     overview = nil
@@ -345,15 +342,47 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   }
   var stackBar: CGRect? {
     guard mode == 0, unfolded, choosing else { return nil }
-    let dock = DockLayout.frame
-    return CGRect(x: dock.minX - 296, y: dock.minY, width: 286, height: dock.height)
+    return CGRect(x: closedFrame.minX - 296, y: closedFrame.midY - 20.5, width: 286, height: 41)
   }
-  var dockFrame: CGRect { mode == 2 ? DockLayout.collapseFrame : DockLayout.frame }
+  var closedFrame: CGRect {
+    let edge = shape == .edge
+    let w: CGFloat = edge ? 51 : 57
+    let h: CGFloat = edge ? 83 : 51
+    return CGRect(x: (edge ? size.width : DockLayout.previewRight) - w,
+                  y: size.height - DockLayout.bottom - h, width: w, height: h)
+  }
+  var fileFrame: CGRect {
+    CGRect(x: DockLayout.previewRight - 188, y: closedFrame.minY - 130, width: 188, height: 116)
+  }
+  var panelHeight: CGFloat { min(shape == .pocket ? 514 : 466, room - DockLayout.bottom - 20) }
+  var inboxFrame: CGRect {
+    CGRect(x: closedFrame.maxX - 360, y: closedFrame.maxY - panelHeight, width: 360, height: panelHeight)
+  }
+  var pocketShot: Shot? {
+    guard shape == .pocket, filter == .screenshots, panelHeight >= 438,
+          let latest = groups.first, !latest.phone else { return nil }
+    return latest.shots.first
+  }
+  var pocketHeaderHeight: CGFloat { pocketShot == nil ? 0 : 134 }
+  var footerHeight: CGFloat { shape == .pocket ? 38 : 0 }
+  var galleryHeight: CGFloat { panelHeight - pocketHeaderHeight - footerHeight }
+  var dockFrame: CGRect {
+    guard mode == 2 else { return closedFrame }
+    if shape == .edge {
+      return CGRect(x: inboxFrame.minX - closedFrame.width, y: inboxFrame.midY - closedFrame.height / 2,
+                    width: closedFrame.width, height: closedFrame.height)
+    }
+    return CGRect(x: inboxFrame.midX - 34, y: inboxFrame.maxY - footerHeight, width: 68, height: footerHeight)
+  }
+  func overDock(_ p: CGPoint) -> Bool {
+    if shape == .edge { return EdgeTabShape().path(in: dockFrame).contains(p) }
+    return RoundedRectangle(cornerRadius: 10, style: .continuous).path(in: dockFrame).contains(p)
+  }
   func hit(_ p: CGPoint) -> Bool {
     if let bar = stackBar, Capsule().path(in: bar).contains(p) { return true }
-    if Capsule().path(in: dockFrame).contains(p) { return true }
+    if overDock(p) { return true }
     if let overview, overview.frame.contains(p) { return true }
-    if floatingFile != nil && DockLayout.fileFrame.contains(p) { return true }
+    if floatingFile != nil && fileFrame.contains(p) { return true }
     if let b = floating {
       if alternative {
         return grid(b).contains(p) || collapseRect(b).contains(p)
@@ -366,14 +395,17 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       }
     }
     if mode == 2 {
-      let inbox = CGRect(
-        x: DockLayout.frame.maxX - 360, y: size.height - DockLayout.panelInset - panelHeight,
-        width: 360, height: panelHeight)
-      return RoundedRectangle(cornerRadius: 26, style: .continuous).path(in: inbox).contains(p)
+      var body = inboxFrame
+      if pocketShot != nil {
+        let shot = CGRect(x: body.midX - 113, y: body.minY, width: 226, height: 124)
+        let back = CGRect(x: body.minX + 6, y: body.minY + 49, width: 348, height: 110)
+        if shot.contains(p) || RoundedRectangle(cornerRadius: 26).path(in: back).contains(p) { return true }
+        body = body.divided(atDistance: pocketHeaderHeight, from: .minYEdge).remainder
+      }
+      return RoundedRectangle(cornerRadius: 26, style: .continuous).path(in: body).contains(p)
     }
     return false
   }
-  var panelHeight: CGFloat { min(466, room - 110) }
   func show(_ source: InboxTab = .screenshots) {
     host?.closePreview()
     withAnimation(flow) {

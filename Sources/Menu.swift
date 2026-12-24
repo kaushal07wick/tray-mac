@@ -2,6 +2,16 @@ import AppKit
 import Carbon
 import QuartzCore
 
+enum TrayShape: String, CaseIterable {
+  case pocket = "Pocket"
+  case edge = "Edge Tab"
+
+  static let key = "trayShape"
+  static func read(_ preferences: UserDefaults) -> Self {
+    preferences.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .pocket
+  }
+}
+
 enum PreviewDelay: Int, CaseIterable {
   case ten = 10
   case thirty = 30
@@ -35,17 +45,22 @@ extension Controller {
       setup.target = self
       return root
     }
-    let themes = NSMenu(title: "Theme")
-    for theme in TrayTheme.allCases {
-      let choice = themes.addItem(
-        withTitle: theme.rawValue, action: #selector(changeTheme(_:)), keyEquivalent: "")
-      choice.target = self
-      choice.representedObject = theme
-      choice.state = theme == model.theme ? .on : .off
+    func addPicker<Value: CaseIterable & RawRepresentable>(
+      _ title: String, selected: Value, action: Selector
+    ) where Value.RawValue == String {
+      let menu = NSMenu(title: title)
+      for option in Value.allCases {
+        let choice = menu.addItem(withTitle: option.rawValue, action: action, keyEquivalent: "")
+        choice.target = self
+        choice.representedObject = option
+        choice.state = option.rawValue == selected.rawValue ? .on : .off
+      }
+      let parent = root.addItem(withTitle: title, action: nil, keyEquivalent: "")
+      parent.submenu = menu
+      parent.badge = NSMenuItemBadge(string: selected.rawValue)
     }
-    let themeItem = root.addItem(withTitle: themes.title, action: nil, keyEquivalent: "")
-    themeItem.submenu = themes
-    themeItem.badge = NSMenuItemBadge(string: model.theme.rawValue)
+    addPicker("Shape", selected: model.shape, action: #selector(changeShape(_:)))
+    addPicker("Theme", selected: model.theme, action: #selector(changeTheme(_:)))
     let submenu = NSMenu(title: "Hide Preview After")
     for option in PreviewDelay.allCases {
       let choice = submenu.addItem(
@@ -138,6 +153,16 @@ extension Controller {
         #endif
       }
     }
+  }
+  @objc func changeShape(_ sender: NSMenuItem) {
+    guard let shape = sender.representedObject as? TrayShape else { return }
+    model.shape = shape
+    preferences.set(shape.rawValue, forKey: TrayShape.key)
+    sender.parent?.badge = NSMenuItemBadge(string: shape.rawValue)
+    sender.menu?.items.forEach { $0.state = $0 === sender ? .on : .off }
+    model.overview = nil
+    overviewDeadline = nil
+    if screen != nil, tray != nil { adjust() }
   }
   @objc func changeTheme(_ sender: NSMenuItem) {
     guard let theme = sender.representedObject as? TrayTheme else { return }

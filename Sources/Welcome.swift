@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor final class WelcomeTour: ObservableObject {
   enum Phase: Int, Comparable {
     case intro, checking, blocked, ready, fading, flight, landed, batch, copy, copied, tuck
-    case mac, capsule, open, grab, lift, drag, drop, fold, settings, menu, glacier, timing, done
+    case mac, handle, open, grab, lift, drag, drop, fold, settings, menu, glacier, timing, done
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
   }
   @Published private(set) var phase: Phase = .intro
@@ -69,7 +69,7 @@ import SwiftUI
   static let cues: [(Phase, Int)] = [
     (.ready, 525), (.fading, 170), (.flight, 575), (.landed, 210),
     (.batch, 1090), (.copy, 675), (.copied, 520), (.tuck, 455),
-    (.mac, 560), (.capsule, 755),
+    (.mac, 560), (.handle, 755),
     (.open, 1460), (.grab, 760), (.lift, 145), (.drag, 865), (.drop, 1140),
     (.fold, 375), (.settings, 1060), (.menu, 475), (.glacier, 1625), (.timing, 2000),
     (.done, 180),
@@ -141,6 +141,7 @@ extension Controller {
     tray.orderOut(nil)
     let tour = WelcomeTour(
       folders: folders, theme: model.theme, delay: delay, resources: Bundle.main.resourceURL)
+    tour.samples.shape = model.shape
     welcome = tour
     let view = WelcomeView(
       tour: tour, setup: { [weak self] in self?.setUpFolders() },

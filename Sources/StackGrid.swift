@@ -15,7 +15,8 @@ struct StackGrid {
     self.count = count
     self.card = card
     self.scrollY = scrollY
-    limit = Self.heightLimit(room)
+    let aboveCard = room - (size.height - card.maxY) - 12
+    limit = min(Self.heightLimit(room), max(card.height, aboveCard))
   }
 
   static func heightLimit(_ room: CGFloat) -> CGFloat {
