@@ -59,6 +59,30 @@ private final class ClickTarget: NSPanel {
   precondition(tray.frame.minY + DockLayout.bottom + m.panelHeight <= c.screen.visibleFrame.maxY)
   c.adjust()
   precondition(tray.frame == moved)
+  let home = c.screen
+  let saved = c.preferences.array(forKey: "trayPosition")
+  for display in NSScreen.screens {
+    c.screen = display
+    c.adjust()
+    c.dragTray(by: CGSize(width: 10000, height: 10000))
+    c.saveTrayPosition()
+    let corner = tray.frame
+    let relaunched = Controller()
+    relaunched.preferences = c.preferences
+    precondition(relaunched.screen.frame == display.frame)
+    precondition(corner.minX + m.closedFrame.maxX == display.frame.maxX - 4)
+    precondition(corner.minY + DockLayout.bottom == display.frame.minY + 4)
+    precondition(corner.minX + m.inboxFrame.maxX <= display.frame.maxX)
+    c.dragTray(by: CGSize(width: -50, height: -50))
+    c.adjust()
+    precondition(tray.frame == corner)
+    print("PASS bottom-right Pocket placement and restore on", display.frame)
+  }
+  c.preferences.set(saved, forKey: "trayPosition")
+  c.screen = home
+  c.adjust()
+  c.saveTrayPosition()
+  precondition(tray.frame == moved)
   let picker = c.trayMenu().item(withTitle: "Shape")!.submenu!
   picker.performActionForItem(at: 1)
   let edge = tray.frame

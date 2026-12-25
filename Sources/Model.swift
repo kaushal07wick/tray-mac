@@ -4,9 +4,9 @@ import SwiftUI
 let size = CGSize(width: 432, height: 640)
 // Drawing and pointer tracking share this bottom-right anchor, even on tall displays.
 enum DockLayout {
-  static let trailing: CGFloat = 22
+  static let cornerInset: CGFloat = 4
   static let bottom: CGFloat = 21
-  static let previewRight = size.width - trailing
+  static let previewRight = size.width - cornerInset
 }
 enum InboxLayout {
   static let macWidth: CGFloat = 162

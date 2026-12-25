@@ -859,12 +859,12 @@ struct Tray: View {
   }
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
-      RecentLayer(m: m).padding(.trailing, DockLayout.trailing)
+      RecentLayer(m: m).padding(.trailing, DockLayout.cornerInset)
       if let items = m.overview {
         TrayOverview(m: m, items: items)
           .transition(m.reduced ? .opacity : .scale(scale: 0.93, anchor: .bottomTrailing)
             .combined(with: .offset(y: 6)).combined(with: .opacity))
-          .padding(.trailing, DockLayout.trailing)
+          .padding(.trailing, DockLayout.cornerInset)
           .padding(.bottom, size.height - items.frame.maxY)
       }
       if m.mode == 2 {
@@ -876,7 +876,7 @@ struct Tray: View {
         Text(message).font(.system(size: 13, weight: .medium)).padding(12).background(
           .regularMaterial, in: Capsule()
         ).padding(.bottom, m.mode == 2 ? m.panelHeight + 35 : 305)
-          .padding(.trailing, DockLayout.trailing).allowsHitTesting(false)
+          .padding(.trailing, DockLayout.cornerInset).allowsHitTesting(false)
       }
       if let bar = m.stackBar {
         SelectionBar(m: m)

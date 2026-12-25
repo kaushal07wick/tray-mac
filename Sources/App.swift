@@ -17,6 +17,9 @@ struct Peek: View {
 }
 // An arrival must never take focus. Only an explicitly opened Inbox or stack can receive Escape.
 final class TrayPanel: NSPanel {
+  // We position these borderless panels ourselves. AppKit can clamp a move to the previous display.
+  override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
   #if TESTS
     private(set) var hides = 0
     override func orderOut(_ sender: Any?) {
@@ -58,7 +61,15 @@ final class TrayPanel: NSPanel {
   var menuOpen = false
   let model = Model()
   var tray: NSPanel!, preview: NSPanel?
-  var screen: NSScreen!
+  // A display can keep its ID while its frame changes after a resize or reconnect.
+  private lazy var displayID = preferences.object(forKey: "trayDisplayID") as? CGDirectDisplayID
+  var screen: NSScreen {
+    get {
+      let screens = NSScreen.screens
+      return screens.first { $0.cgDirectDisplayID == displayID } ?? screens[0]
+    }
+    set { displayID = newValue.cgDirectDisplayID }
+  }
   var timer: Timer?
   private var dismissalMonitors = [Any]()
   var item: NSStatusItem!
@@ -119,7 +130,6 @@ final class TrayPanel: NSPanel {
     model.theme = TrayTheme.read(preferences)
     model.autoCopy = preferences.bool(forKey: Self.autoCopyKey)
     model.host = self
-    screen = NSScreen.main ?? NSScreen.screens[0]
     tray = panel(size, Tray(m: model))
     tray.delegate = self
     tray.registerForDraggedTypes(ImageDrop.types)
@@ -441,6 +451,7 @@ final class TrayPanel: NSPanel {
     previousScreen = nil
     let a = NSScreen.screens
     screen = a[((a.firstIndex(of: screen) ?? 0) + 1) % a.count]
+    preferences.set(displayID, forKey: "trayDisplayID")
     adjust()
   }
   private var positionKey: String { model.shape == .edge ? "edgeTabPosition" : "trayPosition" }
@@ -467,6 +478,7 @@ final class TrayPanel: NSPanel {
   func saveTrayPosition() {
     guard previousScreen == nil else { return }
     let frame = screen.frame
+    preferences.set(screen.cgDirectDisplayID, forKey: "trayDisplayID")
     preferences.set([frame.maxX - tray.frame.maxX, tray.frame.minY - frame.minY],
                     forKey: positionKey)
   }
@@ -476,20 +488,21 @@ final class TrayPanel: NSPanel {
     placeTray(at: CGPoint(x: tray.frame.minX + delta.width, y: tray.frame.minY - delta.height))
   }
   private func placeTray(at origin: CGPoint) {
-    let visible = screen.visibleFrame
-    let right = visible.maxX - size.width
+    let display = screen
+    let visible = display.visibleFrame
+    let right = (model.shape == .pocket && previousScreen == nil ? display.frame.maxX : visible.maxX) - size.width
     let x = model.shape == .edge && previousScreen == nil ? right : max(visible.minX, min(origin.x, right))
-    let y = max(screen.frame.minY + 4 - DockLayout.bottom, min(origin.y, visible.maxY - 360))
+    let y = max(display.frame.minY + DockLayout.cornerInset - DockLayout.bottom, min(origin.y, visible.maxY - 360))
     let room = visible.maxY - y
     if model.room != room { model.room = room }
     // Keep the handle reachable even if it's dropped over the Dock.
-    let level: NSWindow.Level = y + DockLayout.bottom < visible.minY ? .statusBar : .floating
+    let overDock = y + DockLayout.bottom < visible.minY || x + model.closedFrame.maxX > visible.maxX
+    let level: NSWindow.Level = overDock ? .statusBar : .floating
     if tray.level != level { tray.level = level }
     tray.setFrame(CGRect(x: x, y: y, width: size.width, height: model.canvasHeight), display: true)
   }
   @objc func adjust() {
     closePreview()
-    if !NSScreen.screens.contains(screen) { screen = NSScreen.main ?? NSScreen.screens[0] }
     let f = screen.visibleFrame
     if welcome != nil { placeWelcome() }
     if let offset = preferences.array(forKey: positionKey) as? [CGFloat], offset.count == 2 {

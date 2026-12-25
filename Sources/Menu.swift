@@ -165,7 +165,7 @@ extension Controller {
     sender.menu?.items.forEach { $0.state = $0 === sender ? .on : .off }
     model.overview = nil
     overviewDeadline = nil
-    if screen != nil, tray != nil { adjust() }
+    if tray != nil { adjust() }
   }
   @objc func changeTheme(_ sender: NSMenuItem) {
     guard let theme = sender.representedObject as? TrayTheme else { return }
