@@ -24,7 +24,7 @@ struct WelcomeView: View {
       let dock = tour.samples.closedFrame.offsetBy(dx: w - size.width, dy: h - size.height)
       ZStack(alignment: .topLeading) {
         if phase >= .flight {
-          Color.black.opacity(phase >= .batch && phase < .done ? 0.25 : 0)
+          RoundedRectangle(cornerRadius: 29).fill(.black.opacity(phase >= .batch && phase < .done ? 0.25 : 0))
           Tray(m: tour.samples)
             .allowsHitTesting(false).accessibilityHidden(true)
             .opacity(phase >= .landed ? 1 : 0)
@@ -34,9 +34,13 @@ struct WelcomeView: View {
         if phase < .landed {
           let flying = phase == .flight && !reduced
           ZStack {
-            Color.clear.frame(width: flying ? dock.width : 360, height: flying ? dock.height : tour.cardHeight)
-              .welcomeGlass(flying ? 14 : 29)
-            if phase < .fading { intro.transition(.opacity.animation(.easeOut(duration: 0.12))) }
+            ThemePanel(theme: tour.theme, compact: flying)
+              .frame(width: flying ? dock.width : 360, height: flying ? dock.height : tour.cardHeight)
+            if phase < .fading {
+              intro.foregroundStyle(tour.theme.ink)
+                .environment(\.colorScheme, tour.theme.dark ? .dark : .light)
+                .transition(.opacity.animation(.easeOut(duration: 0.12)))
+            }
             Image(nsImage: NSApplication.shared.applicationIconImage)
               .resizable().frame(width: flying ? 26 : 84, height: flying ? 26 : 84)
               .offset(y: flying ? 0 : 65 - tour.cardHeight / 2)
@@ -94,7 +98,7 @@ struct WelcomeView: View {
           folder(tour.folders.downloads, "AirDropped images", "arrow.down.circle")
         }
       }.padding(.horizontal, 14).frame(width: 310, height: tour.folders.shared ? 48 : 92)
-        .background(.white.opacity(0.48), in: .rect(cornerRadius: 17)).padding(.vertical, 19)
+        .background(tour.theme.ink.opacity(0.07), in: .rect(cornerRadius: 17)).padding(.vertical, 19)
       if phase == .checking || phase == .ready {
         if phase == .ready {
           Label(tour.unavailable.isEmpty ? "Ready" : "Using one folder", systemImage: "checkmark")
@@ -157,7 +161,7 @@ private struct TourIllustration: View {
           }
           Image(systemName: "arrow.right").foregroundStyle(actionBlue)
         }.padding(.horizontal, 15).frame(height: 54).welcomeGlass(19)
-          .position(x: rect.minX - 111, y: rect.midY)
+          .position(x: max(104, rect.minX - 111), y: rect.midY)
         if phase == .copy { pointer(x: rect.midX + 15, y: rect.midY + 6) }
       }
       if phase == .handle {
@@ -185,11 +189,10 @@ private struct TourIllustration: View {
       }
       if phase == .settings {
         HStack {
-          Image(systemName: "arrow.up").foregroundStyle(actionBlue)
-          Text("Shape, theme & preview time").fontWeight(.medium)
+          Image(nsImage: Controller.menuIcon).foregroundStyle(actionBlue)
+          Text("Menu bar settings").fontWeight(.medium)
         }.padding(.horizontal, 14).frame(height: 39).welcomeGlass(20)
-          .position(x: min(width - 130, max(130, tour.menuX + 94)), y: 33)
-        pointer(x: tour.menuX - 4, y: 6)
+          .position(x: width / 2, y: 33)
       }
       if phase >= .menu && phase <= .timing { menu }
     }.frame(width: width, height: height)
@@ -257,10 +260,7 @@ private struct TourIllustration: View {
     let timing = phase == .timing
     let options = timing ? PreviewDelay.allCases.count : TrayTheme.allCases.count
     let submenuTop: CGFloat = 11 + rowHeight * (timing ? 2 : 1)
-    let left = tour.menuX > width / 2
-    let center =
-      left
-      ? min(width - 120, max(328, tour.menuX - 64)) : max(120, min(width - 328, tour.menuX + 64))
+    let center = width - 111
     return ZStack(alignment: .topLeading) {
       VStack(spacing: 0) {
         row("Shape", detail: model.shape.rawValue)
@@ -280,7 +280,7 @@ private struct TourIllustration: View {
           }
         }
       }.padding(5).frame(width: 206).welcomeGlass(15)
-        .position(x: center + (left ? -216 : 216), y: submenuTop + rowHeight * CGFloat(options) / 2)
+        .position(x: center - 216, y: submenuTop + rowHeight * CGFloat(options) / 2)
     }
   }
 }

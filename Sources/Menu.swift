@@ -148,12 +148,8 @@ extension Controller {
         self.item.menu?.item(withTitle: Self.dismissTitle)?.state = .on
       } else if prompt {
         self.preferences.set(false, forKey: Self.dismissKey)
-        #if !TESTS
-        let alert = NSAlert()
-        alert.messageText = "Finder access is off"
-        alert.informativeText = "To close Downloads after an AirDrop, allow Tray to control Finder in System Settings → Privacy & Security → Automation, then turn this option on again. You can still collect, copy and drag images."
-        alert.runModal()
-        #endif
+        if self.trayHidden { self.toggleTrayVisibility() }
+        self.model.warn("Allow Tray to control Finder in System Settings → Privacy & Security → Automation, then try again.")
       }
     }
   }
@@ -189,13 +185,15 @@ extension Controller {
     idleDeadline = nil
   }
   func menuWillOpen(_ menu: NSMenu) {
-    menuOpen = true
+    nativeMenuOpen = true
+    if model.popup != nil { model.popup = nil }
     menu.item(withTitle: "Undo Removal")?.isEnabled = model.undoAction != nil
+    model.update?.dismiss()
     if welcome?.playing == true { finishWelcome() }
     idleDeadline = nil
   }
   func menuDidClose(_ menu: NSMenu) {
-    menuOpen = false
+    nativeMenuOpen = false
     idleDeadline = nil
   }
 
@@ -204,8 +202,7 @@ extension Controller {
   func checkIdle(hovering: Bool, now: CFTimeInterval = CACurrentMediaTime()) {
     let batch = model.floating
     guard delay != .never, batch != nil || model.floatingFile != nil, !model.unfolded,
-      !hovering, !menuOpen, !GrabView.dragging, model.pressed == nil,
-      preview == nil
+      !hovering, !menuOpen, !GrabView.dragging, model.pressed == nil
     else {
       idleDeadline = nil
       return

@@ -12,7 +12,17 @@ final class GrabView: NSView, NSDraggingSource {
   var fileURL: URL?
   var files = [URL]()
   var actions: (() -> NSMenu?)?
-  override func menu(for event: NSEvent) -> NSMenu? { actions?() ?? super.menu(for: event) }
+  private func showActions(at point: CGPoint) -> Bool {
+    guard let menu = actions?(), let host = menu.delegate as? Controller, let window else { return false }
+    host.showPopup(menu, at: window.convertPoint(toScreen: point))
+    return true
+  }
+  override func rightMouseDown(with event: NSEvent) {
+    if !showActions(at: event.locationInWindow) { super.rightMouseDown(with: event) }
+  }
+  override func accessibilityPerformShowMenu() -> Bool {
+    showActions(at: convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil))
+  }
   var didDrop: ((NSDragOperation) -> Void)?
   var inFlight: ((NSDragOperation) -> Void)?
   func draggingSession(
@@ -37,6 +47,7 @@ final class GrabView: NSView, NSDraggingSource {
   }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) {
+    if e.modifierFlags.contains(.control), showActions(at: e.locationInWindow) { return }
     start = e.locationInWindow
     modifiers = e.modifierFlags
     press?(true)

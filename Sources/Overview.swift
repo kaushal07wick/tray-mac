@@ -40,7 +40,7 @@ struct Overview {
 extension Controller {
   func trackOverview(at p: CGPoint, now: CFTimeInterval = CACurrentMediaTime()) {
     guard model.mode == 0, model.pending == nil, model.latestFile == nil,
-      !menuOpen, !model.acceptingDrop, preview == nil else {
+      !menuOpen, !model.acceptingDrop else {
       overviewDeadline = nil
       if model.overview != nil { model.overview = nil }
       return

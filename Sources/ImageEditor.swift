@@ -1,76 +1,95 @@
 import SwiftUI
 
 extension Controller {
+  func show(_ shot: Shot) {
+    presentImage(ImageSession(shot.file.url, page: .preview, shot: shot))
+  }
+
   func editImage(_ url: URL, export: Bool = false) {
-    guard let history = model.history else { return }
-    Task {
-      guard let image = await Task.detached(priority: .userInitiated, operation: { ImageEdits(url) }).value
-      else { model.warn("Couldn’t open this image."); return }
-      let window = EditorWindow(contentRect: NSRect(x: 0, y: 0, width: 810, height: 580),
-        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-      window.present(image, export: export, history: history) { incoming in
-        self.arrived([incoming], phone: false, manual: true)
-      }
-    }
+    presentImage(ImageSession(url, page: export ? .convert : .markup))
+  }
+
+  private func presentImage(_ session: ImageSession) {
+    guard !trayHidden, model.imageSession?.saving != true else { return }
+    if model.mode != 2 { model.show() }
+    model.cancelSelection()
+    model.hot = nil
+    withAnimation(model.small) { model.imageSession = session }
   }
 }
 
-@MainActor private final class EditorWindow: NSWindow, NSWindowDelegate {
-  private static var windows = Set<EditorWindow>()
-  private var saving = false
+@MainActor final class ImageSession: ObservableObject {
+  enum Page { case preview, markup, convert }
+  let url: URL
+  let shot: Shot?
+  @Published var page: Page
+  @Published private(set) var preview: NSImage?
+  @Published var edits: ImageEdits?
+  @Published var format: ImageEdits.Format
+  @Published var quality = 0.82
+  @Published var scale = 1.0
+  @Published var saving = false
+  @Published var error: String?
+  var editing: Bool { page != .preview }
 
-  func present(_ edits: ImageEdits, export: Bool, history: History, receive: @escaping (Incoming) -> Void) {
-    isReleasedWhenClosed = false
-    delegate = self
-    title = (export ? "Compress & Convert" : "Markup") + " — " + edits.name
-    contentMinSize = NSSize(width: 670, height: 390)
-    let view = ImageEditor(edits: edits, format: export ? .jpeg : .png, cancel: { [weak self] in
-      self?.close()
-    }) { [weak self] document, format, quality, scale in
-      guard let self else { return }
-      saving = true
-      defer { saving = false }
-      let result = try await Task.detached(priority: .userInitiated) {
-        try document.save(to: history, format: format, quality: quality, scale: scale)
-      }.value
-      close()
-      receive(result)
-    }
-    contentView = NSHostingView(rootView: view)
-    Self.windows.insert(self)
-    center()
-    NSApp.activate()
-    makeKeyAndOrderFront(nil)
+  init(_ url: URL, page: Page, shot: Shot? = nil) {
+    self.url = url
+    self.shot = shot
+    self.page = page
+    format = page == .convert ? .jpeg : .png
   }
 
-  func windowShouldClose(_ sender: NSWindow) -> Bool { !saving }
-  func windowWillClose(_ notification: Notification) { Self.windows.remove(self) }
+  func load() async {
+    if !editing, let file = shot?.file {
+      let image = await Task.detached(priority: .userInitiated) { file.thumbnail(limit: 960) }.value
+      if !Task.isCancelled, let image { preview = NSImage(cgImage: image, size: .zero) }
+      return
+    }
+    guard edits == nil else { return }
+    let file = shot?.file.url ?? url
+    let image = await Task.detached(priority: .userInitiated) { ImageEdits(file) }.value
+    guard !Task.isCancelled else { return }
+    if let image { edits = image } else { error = "Couldn’t open this image." }
+  }
+
+  func save(in model: Model) {
+    guard !saving, let edits, let history = model.history, format.accepts(edits.size(scale: scale)) else { return }
+    saving = true
+    Task {
+      defer { saving = false }
+      do {
+        let copy = try await Task.detached(priority: .userInitiated) { [format, quality, scale] in
+          try edits.save(to: history, format: format, quality: quality, scale: scale)
+        }.value
+        if model.imageSession === self {
+          model.imageSession = nil
+          if model.mode == 2 { model.show() }
+        }
+        model.receive([copy], phone: false, manual: true)
+        model.host?.arrivalFeedback()
+      } catch { self.error = "Couldn’t save. Try another format or size." }
+    }
+  }
 }
 
 private extension ImageEdits.Tool {
   var hint: String {
     switch self {
     case .arrow: "Drag toward the point you want to mark."
-    case .highlight: "Drag across the area to highlight."
-    case .blur: "Drag over the area to blur. Blurring can leave details visible."
+    case .highlight: "Drag across an area to highlight it."
+    case .blur: "Drag to blur. Details may remain visible."
     case .crop: "Drag around the part you want to keep."
     }
   }
 }
 
-private struct ImageEditor: View {
-  @State var edits: ImageEdits
-  @State var format: ImageEdits.Format
-  let cancel: () -> Void
-  let save: (ImageEdits, ImageEdits.Format, Double, Double) async throws -> Void
+struct ImageEditor: View {
+  @ObservedObject var m: Model
+  @ObservedObject var session: ImageSession
   @State private var tool = ImageEdits.Tool.arrow
-  @State private var quality = 0.82
-  @State private var scale = 1.0
-  @State private var saving = false
-  @State private var error: String?
   @GestureState private var drag: DragGesture.Value?
 
-  private func mark(_ value: DragGesture.Value, in size: CGSize) -> ImageEdits.Mark {
+  private func mark(_ edits: ImageEdits, _ value: DragGesture.Value, in size: CGSize) -> ImageEdits.Mark {
     let area = edits.crop
     func point(_ p: CGPoint) -> CGPoint {
       CGPoint(x: area.minX + min(1, max(0, p.x / size.width)) * area.width,
@@ -79,7 +98,7 @@ private struct ImageEditor: View {
     return ImageEdits.Mark(tool: tool, start: point(value.startLocation), end: point(value.location))
   }
 
-  private var editor: some View {
+  private func editor(_ edits: ImageEdits) -> some View {
     GeometryReader { proxy in
       let area = edits.crop
       let zoom = min(proxy.size.width / area.width, proxy.size.height / area.height)
@@ -89,7 +108,7 @@ private struct ImageEditor: View {
         if let image = edits.original.cropping(to: area) {
           context.draw(Image(decorative: image, scale: 1), in: bounds)
         }
-        let draft = drag.map { mark($0, in: size) }
+        let draft = drag.map { mark(edits, $0, in: size) }
         context.withCGContext { edits.drawMarks(in: $0, size: size, draft: draft) }
         if let draft, draft.tool == .crop || draft.tool == .blur {
           let selection = draft.rect.offsetBy(dx: -area.minX, dy: -area.minY)
@@ -102,7 +121,7 @@ private struct ImageEditor: View {
         }
       }
       .frame(width: size.width, height: size.height)
-      .background(format == .jpeg ? Color.white : Color(nsColor: .textBackgroundColor))
+      .background(session.format == .jpeg ? Color.white : Color.clear)
       .clipped()
       .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
       .contentShape(Rectangle())
@@ -111,79 +130,113 @@ private struct ImageEditor: View {
       .gesture(DragGesture(minimumDistance: 2)
         .updating($drag) { value, state, _ in state = value }
         .onEnded { value in
-          do { try edits.apply(mark(value, in: size)) }
-          catch { self.error = "Couldn’t blur this area. Try a smaller selection." }
+          do { try session.edits?.apply(mark(edits, value, in: size)) }
+          catch { session.error = "Try a smaller blur area." }
         })
+      .allowsHitTesting(session.page == .markup)
       .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
     }
   }
 
-  private func commit() {
-    guard !saving else { return }
-    saving = true
-    Task {
-      defer { saving = false }
-      do { try await save(edits, format, quality, scale) }
-      catch { self.error = "Couldn’t save the copy to Tray. Try a smaller size or a different format." }
-    }
+  private func option(_ text: String, _ active: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Text(text).font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(active ? m.theme.accent : m.theme.ink)
+        .frame(maxWidth: .infinity).frame(height: 28)
+        .background(m.theme.accent.opacity(active ? 0.19 : 0), in: Capsule())
+    }.accessibilityAddTraits(active ? .isSelected : [])
+  }
+
+  private func slider(_ label: String, _ value: Binding<Double>, minimum: Double) -> some View {
+    HStack(spacing: 10) {
+      Text(label).frame(width: 46, alignment: .leading)
+      Slider(value: value, in: minimum...1).controlSize(.small)
+        .tint(m.theme.accent).accessibilityLabel(label)
+      Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
+        .monospacedDigit().frame(width: 41, alignment: .trailing)
+    }.frame(height: 25)
+  }
+
+  private var header: some View {
+    HStack(spacing: 8) {
+      Button { withAnimation(m.small) { m.imageSession = nil } } label: {
+        Image(systemName: "chevron.left").frame(width: 27, height: 30)
+      }.help("Back to Tray").accessibilityLabel("Back to Tray")
+      if session.editing {
+        HStack(spacing: 1) {
+          option("Markup", session.page == .markup) { session.page = .markup }
+          option("Convert", session.page == .convert) { session.page = .convert }
+        }.padding(2).background(.black.opacity(0.10), in: Capsule())
+        Button { session.edits?.undo() } label: {
+          Image(systemName: "arrow.uturn.backward").frame(width: 27, height: 30)
+        }.disabled(session.edits?.marks.isEmpty != false)
+          .opacity(session.edits?.marks.isEmpty == false ? 1 : 0.42).help("Undo (⌘Z)").accessibilityLabel("Undo edit")
+      } else if let shot = session.shot {
+        Text(verbatim: session.url.lastPathComponent).fontWeight(.semibold).lineLimit(1)
+          .truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+        Button { m.copy([shot]) } label: {
+          Image(systemName: m.confirmed([shot]) ? "checkmark" : "square.on.square").frame(width: 28, height: 30)
+        }.help("Copy (⌘C)").accessibilityLabel("Copy image")
+      }
+    }.font(.system(size: 14, weight: .semibold)).frame(height: 49)
   }
 
   var body: some View {
-    let output = edits.size(scale: scale)
     VStack(spacing: 0) {
-      HStack {
-        Picker("Tool", selection: $tool) {
-          ForEach(ImageEdits.Tool.allCases, id: \.self) { tool in
-            Text(tool.rawValue).tag(tool)
-          }
-        }.pickerStyle(.segmented).labelsHidden().fixedSize()
-        Spacer()
-        Button("Undo", systemImage: "arrow.uturn.backward") { edits.undo() }
-          .disabled(edits.marks.isEmpty).keyboardShortcut("z", modifiers: .command)
-      }.padding()
-      Divider()
-      editor.padding(18).background(.quaternary.opacity(0.45))
-      Divider()
-      HStack {
-        Text(tool.hint).foregroundStyle(.secondary)
-        Spacer()
-        Text("\(Int(output.width)) × \(Int(output.height)) px").monospacedDigit()
-      }.font(.callout).padding(.horizontal).padding(.top, 10)
-      HStack(spacing: 14) {
-        Picker("Format", selection: $format) {
-          ForEach(ImageEdits.Format.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }.fixedSize()
-        if format == .png {
-          Text("Lossless").foregroundStyle(.secondary)
+      header
+      if !session.editing, let shot = session.shot {
+        Image(nsImage: session.preview ?? shot.preview).resizable().scaledToFit().clipShape(.rect(cornerRadius: 10))
+          .overlay {
+            Grab(shots: [shot], actions: { m.host?.itemMenu(shot.file.url, shot: shot) }, showHand: true) {
+              m.imageSession = nil
+            }.accessibilityLabel("Drag image or return to Tray")
+          }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        HStack {
+          option("Quick Markup", true) { session.page = .markup }
+          option("Compress or Convert", true) { session.format = .jpeg; session.page = .convert }
+        }.padding(.top, 10)
+      } else if let edits = session.edits {
+        let output = edits.size(scale: session.scale)
+        editor(edits).padding(7).background(.black.opacity(0.10), in: .rect(cornerRadius: 12))
+        if session.page == .markup {
+          HStack(spacing: 0) {
+            ForEach(ImageEdits.Tool.allCases, id: \.self) { choice in
+              option(choice.rawValue, tool == choice) { tool = choice }
+            }
+          }.padding(.top, 8)
         } else {
-          Slider(value: $quality, in: 0.01...1) { Text("Quality").padding(.trailing, 6) }
-          Text(quality, format: .percent.precision(.fractionLength(0))).monospacedDigit().frame(width: 40)
+          HStack(spacing: 0) {
+            ForEach(ImageEdits.Format.allCases, id: \.self) { format in
+              option(format.rawValue, session.format == format) { session.format = format }
+            }
+          }.padding(.vertical, 5)
+          if session.format != .png { slider("Quality", $session.quality, minimum: 0.01) }
+          slider("Scale", $session.scale, minimum: 0.05)
         }
-        Spacer(minLength: 0)
-        Slider(value: $scale, in: 0.05...1, step: 0.05) { Text("Scale").padding(.trailing, 6) }
-          .frame(maxWidth: 220)
-        Text(scale, format: .percent.precision(.fractionLength(0))).monospacedDigit().frame(width: 40)
-      }.padding()
-      Divider()
-      HStack {
-        if saving {
-          ProgressView().controlSize(.small)
-          Text("Saving…")
-        } else if !format.accepts(output) {
-          Text("Reduce the scale to fit WebP’s 16,383 px limit.").foregroundStyle(.red)
-        } else {
-          Text(edits.firstFrameOnly ? "The copy includes only the first frame." : "The original stays unchanged.")
-            .foregroundStyle(.secondary)
+        Text(session.error ?? (!session.format.accepts(output) ? "Reduce scale to fit WebP’s 16,383 px limit." :
+          edits.firstFrameOnly ? "Only the first frame will be saved." :
+          session.page == .markup ? tool.hint : session.format == .png ? "Lossless PNG" : "Original stays unchanged."))
+          .font(.system(size: 11.5)).foregroundStyle(m.theme.ink.opacity(0.8)).frame(height: 25)
+        HStack {
+          Text("\(Int(output.width)) × \(Int(output.height)) px").monospacedDigit()
+          Spacer()
+          Button { session.save(in: m) } label: {
+            Label(session.saving ? "Saving…" : "Save Copy", systemImage: "square.and.arrow.down")
+              .fontWeight(.semibold).foregroundStyle(m.theme.accent)
+              .padding(.horizontal, 14).frame(height: 31)
+              .background(m.theme.accent.opacity(0.18), in: Capsule())
+          }.disabled(!session.format.accepts(output)).keyboardShortcut(.defaultAction)
         }
-        Spacer()
-        Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-        Button("Save Copy to Tray", action: commit).keyboardShortcut(.defaultAction)
-          .disabled(!format.accepts(output))
-      }.padding()
+      } else {
+        Group {
+          if let error = session.error { Text(error) } else { ProgressView().controlSize(.small) }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
     }
-    .disabled(saving)
-    .alert("Image Editor", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-      Button("OK") { error = nil }
-    } message: { Text(error ?? "") }
+    .padding(.horizontal, 15).padding(.bottom, 7)
+    .frame(width: 360, height: m.galleryHeight)
+    .foregroundStyle(m.theme.ink).font(.system(size: 12.5, weight: .medium))
+    .buttonStyle(Tactile()).disabled(session.saving)
+    .task(id: session.editing) { await session.load() }
   }
 }

@@ -393,7 +393,9 @@ struct Gallery: View {
           .frame(width: m.inboxFrame.width, height: m.headerHeight)
       }
       Group {
-        if let tool = m.tool, let host = m.host {
+        if let image = m.imageSession {
+          ImageEditor(m: m, session: image).id(ObjectIdentifier(image))
+        } else if let tool = m.tool, let host = m.host {
           TrayToolsView(m: m, files: host.recentFiles, host: host, tool: tool)
         } else { contents }
       }.padding(.bottom, m.footerHeight)
@@ -837,7 +839,8 @@ private struct DockControl: View {
     .accessibilityHint(edge ? "Drag up or down to move Tray." : "Drag the bottom to move Tray.")
     .overlay(alignment: .top) {
       if !edge, !open, !m.unfolded, let shot = m.groups.first?.shots.first {
-        Grab(shots: [shot], showHand: true, drop: { m.dropped([shot], $0) }) { m.show() }
+        Grab(shots: [shot], actions: { m.host?.itemMenu(shot.file.url, shot: shot) },
+          showHand: true, drop: { m.dropped([shot], $0) }) { m.show() }
           .frame(width: 48, height: 26)
           .accessibilityLabel("Drag latest image or open Inbox")
           .transition(.identity)
@@ -848,6 +851,22 @@ private struct DockControl: View {
     .padding(.bottom, size.height - m.dockFrame.maxY)
   }
 }
+// Switch content in the existing panel so setup and updates share Tray’s location and focus.
+struct TraySurface: View {
+  @ObservedObject var m: Model
+
+  var body: some View {
+    if let update = m.update {
+      UpdateView(updates: update, theme: m.theme)
+    } else if let tour = m.welcome {
+      WelcomeView(tour: tour, setup: { m.host?.setUpFolders() }, later: { m.host?.finishWelcome() },
+                  proceed: { m.host?.playWelcome(replay: false) })
+    } else {
+      Tray(m: m)
+    }
+  }
+}
+
 struct Tray: View {
   @ObservedObject var m: Model
   var entrance: AnyTransition {
@@ -893,6 +912,15 @@ struct Tray: View {
     }.frame(
       width: size.width, height: m.canvasHeight, alignment: .bottomTrailing
     )
+    .allowsHitTesting(m.popup == nil)
+    .accessibilityHidden(m.popup != nil)
+    .overlay(alignment: .bottomLeading) {
+      if let popup = m.popup {
+        PopupRows(popup: popup, theme: m.theme)
+          .transition(m.reduced ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
+          .offset(x: popup.frame.minX, y: popup.frame.maxY - size.height)
+      }
+    }
     .environment(\.colorScheme, .light)
   }
 }

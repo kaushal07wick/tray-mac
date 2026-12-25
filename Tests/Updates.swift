@@ -27,11 +27,6 @@ import CryptoKit
     let check = menu.item(withTitle: "Check for Updates…")!
     precondition(check.target === controller.updates && check.action == #selector(TrayUpdates.check))
     precondition(menu.index(of: check) == menu.numberOfItems - 2)
-    let alert = TrayUpdates.alert("Tray 1.2 is available", "New in this release.", offer: true)
-    precondition(alert.buttons.map(\.title) == ["Update & Relaunch", "Later"])
-    precondition(alert.buttons[1].keyEquivalent == "\u{1b}")
-    print("PASS menu action and offer, Later and Escape")
-
     func tag(_ version: String) -> Data {
       Data("{\"tag_name\":\"v\(version)\",\"draft\":false,\"prerelease\":false}".utf8)
     }
@@ -95,6 +90,13 @@ import CryptoKit
       }
     },key:publicKey)
     let release = try await feed.check(version:"1.1",build:5)!
+    controller.model.update = controller.updates
+    controller.updates.present(release)
+    precondition(controller.updates.title.contains(release.version))
+    precondition(controller.updates.detail.contains(release.notes) && controller.updates.offer != nil)
+    controller.updates.dismiss()
+    precondition(controller.model.update == nil && !controller.updates.installing)
+    print("PASS menu action and inline release offer, Later without installation")
     precondition(calls == ["latest","Tray-update.json"])
     let download = try await feed.source(for:release)
     precondition(download == source && calls.last == "Tray-source.json")

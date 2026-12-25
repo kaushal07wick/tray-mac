@@ -18,6 +18,7 @@ extension Controller {
   func openTool(_ tool: TrayTool?) {
     if trayHidden { toggleTrayVisibility() }
     if model.mode != 2 { model.show() }
+    model.imageSession = nil
     model.cancelSelection()
     model.hot = nil
     model.tool = tool
@@ -226,7 +227,7 @@ struct MoreButton: View {
   @ObservedObject var m: Model
   var body: some View {
     Button {
-      m.host?.toolsMenu().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+      if let host = m.host { host.showPopup(host.toolsMenu(), at: NSEvent.mouseLocation) }
     } label: {
       Image(systemName: "ellipsis.circle").font(.system(size: 15, weight: .medium))
         .foregroundStyle(m.theme.ink.opacity(0.85)).frame(width: 24, height: 28)

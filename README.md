@@ -63,7 +63,7 @@ Drag the six dots beside the screenshot count to take the whole row, or click th
 - **Close Downloads After AirDrop** is optional and off by default. Turning it on requests permission to control Finder. You can decline and still collect, copy and drag images.
 - **Two screenshot previews?** Press ⌘⇧5, open Options and turn off Show Floating Thumbnail. Tray watches saved files, so the system thumbnail may delay the preview. Use a folder as the capture destination. Clipboard-only captures can be pasted into the Inbox.
 
-The automatic tour uses sample images and leaves your clipboard alone. Click or press Escape to skip it. The menu bar shows the current shape, theme and preview timeout. **Theme** offers Default, Glacier, Midnight, Sunset, Sage and Espresso. **Hide Preview After** changes the timeout.
+Setup, the automatic tour and update checks run inside Tray. macOS handles permission prompts. The tour uses sample images and leaves your clipboard alone. Click or press Escape to skip it. The menu bar shows the current shape, theme and preview timeout. **Theme** offers Default, Glacier, Midnight, Sunset, Sage and Espresso. **Hide Preview After** changes the timeout.
 
 ## Tools and shortcuts
 
@@ -77,7 +77,9 @@ Open **…** in the Inbox or **Tools** in the menu bar.
 - **Clipboard** lets you opt in to a history of copied text, links and images. Click an entry to copy it again or drag it directly.
 - **Undo Removal** or **⌘Z** in the Inbox restores your last removal from Screenshots, AirDrop, Files or Collection. The next removal or quitting Tray clears this undo.
 
-Right-click an image for **Quick Markup…** to crop, draw arrows, highlight or blur an area. Blur can leave details visible. Use **Compress or Convert…** to resize or export as PNG, JPEG or WebP when available. JPEG and WebP have a quality control. **Save Copy to Tray** leaves the original intact. For animated images, only the first frame is edited.
+Click a screenshot or AirDrop to preview it inside Tray. Right-click or Control-click an image for **Quick Markup…** or **Compress or Convert…**. These menus follow your Tray theme. Use the arrow keys and Return to choose an action, or Escape to go back.
+
+Switch between **Markup** and **Convert** without losing edits. Crop, draw arrows, highlight or blur an area. Blur can leave details visible. Resize or export locally as PNG, JPEG or WebP when available. JPEG and WebP have a quality control. **Save Copy** adds a new image to Tray and leaves the original intact. For animated images, only the first frame is edited.
 
 ## Files and privacy
 

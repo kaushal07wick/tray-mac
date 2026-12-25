@@ -11,7 +11,6 @@ import SwiftUI
   }
   @Published private(set) var phase: Phase = .intro
   @Published var unavailable = Set<URL>()
-  @Published var menuX: CGFloat = 0
   var playing: Bool { phase >= .ready }
   let samples = Model()
   let folders: Folders
@@ -131,40 +130,38 @@ extension Controller {
   @objc func presentWelcome() { presentWelcome(replay: false) }
   @objc func replayWelcome() { presentWelcome(replay: true) }
   private func presentWelcome(replay: Bool) {
-    if let welcomeWindow {
-      welcomeWindow.makeKeyAndOrderFront(nil)
-      return
-    }
-    guard !GrabView.dragging else { return }
-    closePreview()
-    if model.mode == 2 || model.unfolded { model.fold(collapseStack: true) }
-    tray.orderOut(nil)
+    guard !GrabView.dragging, model.update == nil else { return }
+    if welcome != nil { tray.makeKeyAndOrderFront(nil); return }
     let tour = WelcomeTour(
       folders: folders, theme: model.theme, delay: delay, resources: Bundle.main.resourceURL)
     tour.samples.shape = model.shape
-    welcome = tour
-    let view = WelcomeView(
-      tour: tour, setup: { [weak self] in self?.setUpFolders() },
-      later: { [weak self] in self?.finishWelcome() },
-      proceed: { [weak self] in self?.playWelcome(replay: false) })
-    let window = panel(CGSize(width: 408, height: 450), view)
-    welcomeWindow = window
-    window.acceptsKeys = true
-    window.animationBehavior = .none
-    window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
-    placeWelcome()
-    window.makeKeyAndOrderFront(nil)
+    model.welcome = tour
+    showPage()
     if replay { playWelcome(replay: true) }
   }
-  func placeWelcome() {
-    guard let welcome, let window = welcomeWindow else { return }
+  func showPage() {
+    guard let panel = tray as? TrayPanel else { return }
+    if model.popup != nil || model.mode == 2 || model.unfolded { model.fold(collapseStack: true) }
+    panel.acceptsKeys = true
+    panel.ignoresMouseEvents = false
+    placePage()
+    panel.makeKeyAndOrderFront(nil)
+  }
+  func placePage() {
     let area = screen.visibleFrame
-    welcome.samples.room = max(510, area.height)
-    let buttonX = item.button?.window?.frame.midX ?? area.maxX - 230
-    let x = buttonX - area.minX
-    welcome.menuX = x > 24 && x < area.width - 24 ? x : area.width - 230
-    let centered = CGRect(x: area.midX - 204, y: area.midY - 225, width: 408, height: 450)
-    window.setFrame(welcome.playing ? area : centered, display: true)
+    let page = model.update != nil ? CGSize(width: 360, height: 286)
+      : CGSize(width: size.width, height: welcome?.playing == true ? min(size.height, area.height) : 450)
+    welcome?.samples.room = page.height
+    let x = min(area.maxX - page.width, max(area.minX, tray.frame.maxX - page.width))
+    let y = min(area.maxY - page.height, max(area.minY, tray.frame.minY))
+    tray.setFrame(CGRect(origin: CGPoint(x: x, y: y), size: page), display: true)
+  }
+  func closePage() {
+    guard tray != nil else { return }
+    if showingPage { showPage(); return }
+    stopDismissalMonitoring()
+    if !started || trayHidden { tray.orderOut(nil) }
+    adjust()
   }
   func setUpFolders() {
     guard let welcome, welcome.phase == .intro || welcome.phase == .blocked else { return }
@@ -189,10 +186,9 @@ extension Controller {
       guard let self, let tour, self.welcome === tour else { return }
       self.finishWelcome(completed: tour.phase == .done)
     }
-    guard welcome === tour, let window = welcomeWindow else { return }
-    tour.allowSkipping(in: window) { [weak self] in self?.finishWelcome() }
-    placeWelcome()
-    window.makeKeyAndOrderFront(nil)
+    guard welcome === tour else { return }
+    tour.allowSkipping(in: tray) { [weak self] in self?.finishWelcome() }
+    showPage()
     item.menu = trayMenu()
   }
   func finishWelcome(completed: Bool = false) {
@@ -205,16 +201,13 @@ extension Controller {
       started = false
     }
     if started { preferences.set(true, forKey: Self.didSetUp) }
-    welcome = nil
-    welcomeWindow?.orderOut(nil)
-    welcomeWindow?.contentView = nil
-    welcomeWindow = nil
+    model.welcome = nil
+    closePage()
     if !menuOpen { item.menu = trayMenu() }
     guard started else {
       item.button?.toolTip = "Tray · Set Up Tray…"
       return
     }
-    adjust()
     if !blocked.isEmpty {
       model.warn("Check folder access in Privacy & Security")
     } else if completed && !trayHidden && model.floating == nil {

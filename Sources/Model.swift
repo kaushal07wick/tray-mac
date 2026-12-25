@@ -26,8 +26,16 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   @Published var arrivalPulse = 0
   @Published var acceptingDrop = false
   @Published var overview: Overview?
+  @Published var popup: TrayPopup? {
+    didSet {
+      if mode != 2 && !unfolded { host?.syncDismissalMonitoring() }
+    }
+  }
   @Published var shape: TrayShape = .pocket
   @Published var theme: TrayTheme = .standard
+  @Published var welcome: WelcomeTour?
+  @Published var update: TrayUpdates?
+  @Published var imageSession: ImageSession?
   @Published var tool: TrayTool?
   @Published var collection = [URL]()
   @Published var pinned = Set<URL>() {
@@ -277,7 +285,6 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   var alternative: Bool { unfolded && (pending?.shots.count ?? 0) > 1 }
   func toggleSpread() {
     guard let b = floating, b.shots.count > 1 else { return }
-    host?.closePreview()
     if !unfolded { gridScrollY = nil }
     let duration: Double = unfolded ? 0.255 : 0.31
     hoverAfter = CACurrentMediaTime() + (reduced ? 0 : duration * 0.63)
@@ -419,7 +426,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     CGRect(x: closedFrame.maxX - 360, y: closedFrame.maxY - panelHeight, width: 360, height: panelHeight)
   }
   var headerShot: Shot? {
-    guard tool == nil, filter == .screenshots, panelHeight >= 438,
+    guard imageSession == nil, tool == nil, filter == .screenshots, panelHeight >= 438,
           let latest = groups.first, !latest.phone else { return nil }
     return latest.shots.first
   }
@@ -450,6 +457,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     return RoundedRectangle(cornerRadius: 10, style: .continuous).path(in: dockFrame).contains(p)
   }
   func hit(_ p: CGPoint) -> Bool {
+    if popup?.frame.contains(p) == true { return true }
     if let bar = stackBar, Capsule().path(in: bar).contains(p) { return true }
     if overDock(p) { return true }
     if let overview, RoundedRectangle(cornerRadius: overview.radius, style: .continuous)
@@ -473,7 +481,6 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     return false
   }
   func show(_ source: InboxTab = .screenshots) {
-    host?.closePreview()
     withAnimation(flow) {
       overview = nil
       tool = nil
@@ -490,7 +497,8 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     }
   }
   func fold(collapseStack: Bool = false) {
-    host?.closePreview()
+    if imageSession?.editing == false { imageSession = nil }
+    if popup != nil { popup = nil }
     withAnimation(flow) {
       overview = nil
       tool = nil
@@ -506,7 +514,6 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     host?.returnFromShortcut()
   }
   func dismiss(_ items: [Shot], undoable: Bool = false) {
-    host?.closePreview()
     let gone = Set(items.map { $0.id })
     let paths = Set(items.map { $0.stored.url })
     if undoable {

@@ -154,6 +154,7 @@ extension Controller: NSWindowDelegate, NSDraggingDestination {
   func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
   func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    guard !showingPage else { return [] }
     let p = sender.draggingLocation
     let hit = model.hit(CGPoint(x: p.x, y: size.height - p.y))
     let accept = hit && !GrabView.dragging && sender.draggingSourceOperationMask.contains(.copy)

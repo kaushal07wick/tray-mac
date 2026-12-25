@@ -2,19 +2,6 @@ import AppKit
 import Carbon
 import SwiftUI
 
-struct Peek: View {
-  let image: NSImage
-  var close: () -> Void
-  var body: some View {
-    Image(nsImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 14))
-      .padding(6)
-      .glassEffect(.regular, in: .rect(cornerRadius: 20))
-      .overlay(alignment: .topLeading) {
-        SymbolButton(icon: "xmark", label: "Close preview", act: close).padding(14)
-      }
-      .onTapGesture(perform: close)
-  }
-}
 // An arrival must never take focus. Only an explicitly opened Inbox or stack can receive Escape.
 final class TrayPanel: NSPanel {
   // We position these borderless panels ourselves. AppKit can clamp a move to the previous display.
@@ -38,7 +25,7 @@ final class TrayPanel: NSPanel {
 }
 
 @MainActor final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
-  let updates = TrayUpdates()
+  lazy var updates = TrayUpdates(self)
   var preferences = UserDefaults.standard
   lazy var recentFiles = RecentFiles(defaults: preferences)
   lazy var clipboardHistory = ClipboardHistory(defaults: preferences)
@@ -46,8 +33,8 @@ final class TrayPanel: NSPanel {
   var hotKeyHandler: EventHandlerRef?
   private var previousScreen: NSScreen?
   var historyDirectory = URL.applicationSupportDirectory.appending(path: "local.zach.ScreenshotTray/History")
-  var welcome: WelcomeTour?
-  var welcomeWindow: TrayPanel?
+  var welcome: WelcomeTour? { model.welcome }
+  var showingPage: Bool { welcome != nil || model.update != nil }
   var folders = Folders.standard
   var started = false
   var finderCheck: Task<Void, Never>?
@@ -58,9 +45,10 @@ final class TrayPanel: NSPanel {
   lazy var delay = PreviewDelay.read(preferences)
   var idleDeadline: (id: Int?, time: CFTimeInterval)?
   var overviewDeadline: CFTimeInterval?
-  var menuOpen = false
+  var nativeMenuOpen = false
+  var menuOpen: Bool { nativeMenuOpen || model.popup != nil }
   let model = Model()
-  var tray: NSPanel!, preview: NSPanel?
+  var tray: NSPanel!
   // A display can keep its ID while its frame changes after a resize or reconnect.
   private lazy var displayID = preferences.object(forKey: "trayDisplayID") as? CGDirectDisplayID
   var screen: NSScreen {
@@ -77,7 +65,6 @@ final class TrayPanel: NSPanel {
   var intake: Intake?
   var blocked = Set<URL>()
   var generation = 0
-  var peekTask: Task<Void, Never>?
   func panel<V: View>(_ s: CGSize, _ view: V) -> TrayPanel {
     let w = TrayPanel(
       contentRect: CGRect(origin: .zero, size: s), styleMask: [.borderless, .nonactivatingPanel],
@@ -130,7 +117,7 @@ final class TrayPanel: NSPanel {
     model.theme = TrayTheme.read(preferences)
     model.autoCopy = preferences.bool(forKey: Self.autoCopyKey)
     model.host = self
-    tray = panel(size, Tray(m: model))
+    tray = panel(size, TraySurface(m: model))
     tray.delegate = self
     tray.registerForDraggedTypes(ImageDrop.types)
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -245,7 +232,7 @@ final class TrayPanel: NSPanel {
     }
   }
   private func makeRoomForPreview() {
-    if model.mode == 2, model.tool == nil, !model.choosing, !GrabView.dragging {
+    if model.mode == 2, model.tool == nil, model.imageSession == nil, model.popup == nil, !model.choosing, !GrabView.dragging {
       model.fold(collapseStack: true)
     }
     if !trayHidden && welcome == nil { tray?.orderFrontRegardless() }
@@ -276,7 +263,6 @@ final class TrayPanel: NSPanel {
     setCursorShortcut(false)
     model.clearUndo()
     welcome?.cancel()
-    welcomeWindow?.orderOut(nil)
     finderCheck?.cancel()
     quiet.stop()
     intake?.stop()
@@ -285,7 +271,7 @@ final class TrayPanel: NSPanel {
 
   func syncDismissalMonitoring() {
     idleDeadline = nil
-    guard !trayHidden, model.mode == 2 || model.unfolded else {
+    guard !showingPage, !trayHidden, model.mode == 2 || model.unfolded || model.popup != nil else {
       stopDismissalMonitoring()
       return
     }
@@ -312,10 +298,29 @@ final class TrayPanel: NSPanel {
       matching: clicks.union(.keyDown),
       handler: { [weak self] event in
         guard let self else { return event }
+        if let popup = self.model.popup, event.window === self.tray {
+          if event.type == .keyDown {
+            popup.keyDown(event)
+            return nil
+          }
+          let p = event.locationInWindow
+          if popup.frame.contains(CGPoint(x: p.x, y: size.height - p.y)) { return event }
+          self.model.popup = nil
+          return event.type == .rightMouseDown ? event : nil
+        }
         if event.type == .keyDown {
           guard event.window === self.tray, !GrabView.dragging, !self.menuOpen else { return event }
           let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
           if self.model.mode == 2 {
+            if let session = self.model.imageSession {
+              if session.saving { return nil }
+              if event.keyCode == 53 && flags.isEmpty { self.model.imageSession = nil }
+              else if flags == .command && event.charactersIgnoringModifiers == "z" { session.edits?.undo() }
+              else if !session.editing, flags == .command && event.charactersIgnoringModifiers == "c", let shot = session.shot {
+                self.model.copy([shot])
+              } else { return event }
+              return nil
+            }
             if event.keyCode == 53 && flags.isEmpty && self.model.tool != nil {
               self.openTool(nil)
               return nil
@@ -364,7 +369,6 @@ final class TrayPanel: NSPanel {
           guard event.keyCode == 53, flags.isEmpty else { return event }
           return self.collapseExpandedView() ? nil : event
         }
-        if let preview = self.preview, event.window === preview { return event }
         if event.window === self.tray {
           let p = event.locationInWindow
           if self.model.hit(CGPoint(x: p.x, y: size.height - p.y)) { return event }
@@ -378,7 +382,8 @@ final class TrayPanel: NSPanel {
   }
 
   private func dismissUnlessCollecting() {
-    if model.tool != .collection { collapseExpandedView() }
+    if model.popup != nil { model.popup = nil }
+    if model.tool != .collection && model.imageSession?.editing != true { collapseExpandedView() }
   }
 
   @discardableResult
@@ -456,7 +461,7 @@ final class TrayPanel: NSPanel {
   }
   private var positionKey: String { model.shape == .edge ? "edgeTabPosition" : "trayPosition" }
   func openAtCursor(at point: CGPoint = NSEvent.mouseLocation) {
-    guard started, welcome == nil, !menuOpen, !GrabView.dragging else { return }
+    guard started, !showingPage, !menuOpen, !GrabView.dragging else { return }
     if previousScreen != nil { model.fold(collapseStack: true); return }
     if trayHidden { toggleTrayVisibility() }
     previousScreen = screen
@@ -502,9 +507,9 @@ final class TrayPanel: NSPanel {
     tray.setFrame(CGRect(x: x, y: y, width: size.width, height: model.canvasHeight), display: true)
   }
   @objc func adjust() {
-    closePreview()
+    if model.popup != nil { model.popup = nil }
     let f = screen.visibleFrame
-    if welcome != nil { placeWelcome() }
+    if showingPage { placePage(); return }
     if let offset = preferences.array(forKey: positionKey) as? [CGFloat], offset.count == 2 {
       placeTray(at: CGPoint(x: screen.frame.maxX - size.width - offset[0],
                             y: screen.frame.minY + offset[1]))
@@ -517,11 +522,11 @@ final class TrayPanel: NSPanel {
     }
   }
   func track() {
-    guard !trayHidden, welcome == nil, started else { return }
+    guard !trayHidden, !showingPage, started else { return }
     let mouse = NSEvent.mouseLocation
     let p = tray.convertPoint(fromScreen: mouse)
     let point = CGPoint(x: p.x, y: size.height - p.y)
-    if NSEvent.pressedMouseButtons == 0, !GrabView.dragging {
+    if NSEvent.pressedMouseButtons == 0, !GrabView.dragging, model.popup == nil {
       trackOverview(at: point)
     } else {
       overviewDeadline = nil
@@ -543,35 +548,6 @@ final class TrayPanel: NSPanel {
       } else if !hit && model.hot != nil {
         withAnimation(model.small) { model.hot = nil }
       }
-    }
-  }
-  func closePreview() {
-    peekTask?.cancel()
-    preview?.orderOut(nil)
-    preview = nil
-  }
-  func show(_ shot: Shot) {
-    guard !trayHidden else { return }
-    closePreview()
-    let file = shot.file
-    let f = screen.visibleFrame
-    let limit = Int(max(f.height, f.width) * screen.backingScaleFactor)
-    peekTask = Task { [self] in
-      let large = await Task.detached(priority: .userInitiated) { file.thumbnail(limit: limit) }
-        .value
-      guard !Task.isCancelled else { return }
-      guard let large else {
-        model.warn("Original unavailable")
-        return
-      }
-      let im = NSImage(cgImage: large, size: .zero)
-      let k = min(0.8 * f.height / im.size.height, 0.58 * f.width / im.size.width, 1)
-      let s = CGSize(width: im.size.width * k + 12, height: im.size.height * k + 12)
-      let w = panel(s, Peek(image: im) { [weak self] in self?.closePreview() })
-      w.setFrameOrigin(CGPoint(x: f.midX - s.width / 2, y: f.midY - s.height / 2))
-      w.hasShadow = true
-      w.orderFrontRegardless()
-      preview = w
     }
   }
 }

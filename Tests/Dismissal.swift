@@ -158,10 +158,10 @@ private final class ClickTarget: NSPanel {
   mouse(.leftMouseDragged, target, p)
   mouse(.leftMouseUp, target, p)
   precondition(m.mode == 2)
-  c.preview = target
-  mouse(.leftMouseDown, target, p)
-  precondition(m.mode == 2 && target.downs == 1)
-  c.preview = nil
+  c.show(m.all[0])
+  precondition(m.imageSession?.shot?.id == m.all[0].id && m.mode == 2)
+  escape()
+  precondition(m.imageSession == nil && m.mode == 2 && tray.isKeyWindow)
   m.select(m.all.first!)
   escape()
   precondition(!m.choosing && m.selected.isEmpty && m.mode == 2 && tray.isKeyWindow)
@@ -169,7 +169,7 @@ private final class ClickTarget: NSPanel {
   m.choosing = true
   m.pick(m.all.first!)
   mouse(.leftMouseDown, target, p)
-  precondition(target.downs == 2 && m.mode == 0 && m.selected.isEmpty)
+  precondition(target.downs == 1 && m.mode == 0 && m.selected.isEmpty)
   precondition(tray.isVisible && !tray.canBecomeKey && !tray.isKeyWindow)
   print(
     "PASS inside clicks, rounded edges, preview, drag motion and release, outside click delivered once"
@@ -190,7 +190,7 @@ private final class ClickTarget: NSPanel {
   m.show()
   m.fold()
   mouse(.leftMouseDown, target, p)
-  precondition(m.mode == 0 && target.downs == 3 && m.all.map(\.id) == ids)
+  precondition(m.mode == 0 && target.downs == 2 && m.all.map(\.id) == ids)
   print(
     "PASS transparent padding, Escape x8, focus release, Pocket still visible, Inbox contents preserved"
   )
@@ -217,7 +217,7 @@ private final class ClickTarget: NSPanel {
   precondition(m.unfolded && m.floating?.id == full.id)
   precondition(m.hit(CGPoint(x: 161, y: 278)) && m.hit(CGPoint(x: 347, y: 465)))
   mouse(.leftMouseDown, target, p)
-  precondition(!m.unfolded && target.downs == 4 && !tray.canBecomeKey)
+  precondition(!m.unfolded && target.downs == 3 && !tray.canBecomeKey)
   precondition(m.floating?.shots.map(\.id) == full.shots.map(\.id) && m.all.map(\.id) == allIDs)
   c.checkIdle(hovering: false, now: 70)
   precondition(c.idleDeadline?.time == 100)
@@ -239,7 +239,7 @@ private final class ClickTarget: NSPanel {
   precondition(m.unfolded && tray.isKeyWindow)
   m.show()
   mouse(.leftMouseDown, target, p)
-  precondition(!m.unfolded && m.mode == 0 && m.floating?.id == full.id && target.downs == 5)
+  precondition(!m.unfolded && m.mode == 0 && m.floating?.id == full.id && target.downs == 4)
   print("PASS stack Escape, transparent area, focus transfer and Inbox round trip")
   m.toggleSpread()
   m.receive([mac], phone: false)
@@ -258,7 +258,7 @@ private final class ClickTarget: NSPanel {
   try? await Task.sleep(for: .milliseconds(380))
   mouse(.leftMouseDown, target, p)
   precondition(
-    !m.unfolded && m.floating?.shots.count == 3 && target.downs == 6 && !tray.canBecomeKey)
+    !m.unfolded && m.floating?.shots.count == 3 && target.downs == 5 && !tray.canBecomeKey)
   precondition(panel.hides == initialHides && panel.isVisible)
   print("PASS replacement, file removal, dismissal and continuous panel visibility")
 }

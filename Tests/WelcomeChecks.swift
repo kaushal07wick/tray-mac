@@ -49,7 +49,7 @@ import ScreenCaptureKit
       }
       @MainActor func capture(_ name: String) async throws {
         guard let folder = ProcessInfo.processInfo.environment["TRAY_TEST_RENDER"],
-          let w = c.welcomeWindow
+          let w = c.tray
         else { return }
         let content = try await SCShareableContent.currentProcess
         guard let own = content.windows.first(where: { $0.windowID == w.windowNumber }) else {
@@ -65,7 +65,7 @@ import ScreenCaptureKit
         try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
       }
       @MainActor func click(_ x: CGFloat, _ y: CGFloat) {
-        let w = c.welcomeWindow!
+        let w = c.tray!
         for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
           let event = NSEvent.mouseEvent(
             with: t, location: NSPoint(x: x, y: y), modifierFlags: [],
@@ -75,7 +75,9 @@ import ScreenCaptureKit
         }
       }
       @MainActor func run() async throws {
+        await until("tray ready") { c.tray != nil && (c.welcome != nil || c.started) }
         await pause(320)
+        let trayNumber = c.tray.windowNumber
         if mode == "upgrade" {
           await until("restore without prompting") { c.quiet.allowed }
           precondition(checks == [false])
@@ -93,10 +95,20 @@ import ScreenCaptureKit
         precondition(c.welcome?.folders.locations.count == (shared ? 1 : 2))
         precondition(c.welcome?.cardHeight == (shared ? 354 : 398))
         precondition(checks.isEmpty && !c.quiet.allowed)
-        precondition(c.welcomeWindow?.isVisible == true && !c.tray.isVisible)
+        precondition(c.tray.isVisible && c.tray.frame.width == size.width)
         precondition(c.welcome?.phones.count == 3 && c.welcome?.mac != nil)
         precondition(c.item.menu?.item(withTitle: "Set Up Tray…") != nil)
         if mode == "later" {
+          let initialFrame = c.tray.frame
+          c.model.update = c.updates
+          c.updates.present(UpdatePackage(product: UpdatePackage.identifier, version: "1.2", build: 6,
+                                          notes: "A sample release", digest: Data()))
+          c.showPage()
+          await pause(180)
+          precondition(c.tray.windowNumber == trayNumber && c.tray.isVisible && c.tray.frame.width == 360)
+          c.updates.dismiss()
+          precondition(c.tray.windowNumber == trayNumber && c.tray.frame.size == initialFrame.size)
+          precondition(c.welcome?.phase == .intro && !c.started)
           c.finishWelcome()
           precondition(c.needsSetup && !c.started && c.intake == nil && !c.tray.isVisible)
           c.presentWelcome()
@@ -157,7 +169,7 @@ import ScreenCaptureKit
           let elapsed = ProcessInfo.processInfo.systemUptime - t
           print("Duration", elapsed)
           precondition(elapsed > 14.5 && elapsed < 19)
-          precondition(c.tray.isVisible && c.welcomeWindow == nil && c.model.all.isEmpty)
+          precondition(c.tray.isVisible && c.tray.windowNumber == trayNumber && c.model.all.isEmpty)
           precondition(c.item.menu?.item(withTitle: "Replay Tutorial") != nil && !c.needsSetup)
           precondition(c.model.history!.restore().isEmpty)
           c.replayWelcome()
@@ -166,7 +178,7 @@ import ScreenCaptureKit
           await until("skip button") { c.welcome == nil }
         } else if mode == "escape" || mode == "interrupt" {
           await until("skip sample") { tour.phase == .batch }
-          let w = c.welcomeWindow!
+          let w = c.tray!
           let key = mode == "escape"
           let event =
             key
@@ -223,6 +235,7 @@ import ScreenCaptureKit
           await until("permission response") { c.finderCheck == nil }
           let granted = mode == "finder"
           precondition(checks == [true] && c.quiet.allowed == granted)
+          if !granted { precondition(c.model.notice?.contains("Automation") == true) }
           precondition(c.trayMenu().item(withTitle: Controller.dismissTitle)?.state == (granted ? .on : .off))
           precondition(c.started && c.intake != nil)
           new.item = c.item
