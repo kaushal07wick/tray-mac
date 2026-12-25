@@ -66,7 +66,7 @@ enum TrayTheme: String, CaseIterable {
   }
 }
 
-private func rgb(_ hex: Int) -> Color {
+func rgb(_ hex: Int) -> Color {
   Color(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255,
         blue: Double(hex & 255) / 255)
 }

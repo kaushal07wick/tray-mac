@@ -100,7 +100,7 @@ final class GrabView: NSView, NSDraggingSource {
         let offset = CGFloat(min(index, 3)) * 6
         item.setDraggingFrame(
           CGRect(x: center.x - 24 + offset, y: center.y - 24 + offset, width: 48, height: 48),
-          contents: NSWorkspace.shared.icon(forFile: url.path))
+          contents: FileIcon.image(for: url))
         return item
       }
     }

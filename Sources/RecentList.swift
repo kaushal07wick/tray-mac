@@ -12,7 +12,7 @@ struct FloatingFile: View {
 
   var body: some View {
     VStack(spacing: 5) {
-      Image(nsImage: thumbnail ?? NSWorkspace.shared.icon(forFile: url.path))
+      Image(nsImage: thumbnail ?? FileIcon.image(for: url))
         .resizable().scaledToFit().clipShape(.rect(cornerRadius: 8))
         .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
         .frame(width: 166, height: 78)
@@ -87,7 +87,7 @@ struct LibraryRow: View {
   var body: some View {
     HStack(spacing: 2) {
       HStack(spacing: 10) {
-        Image(nsImage: shot?.preview ?? NSWorkspace.shared.icon(forFile: url.path))
+        Image(nsImage: shot?.preview ?? FileIcon.image(for: url))
           .resizable().scaledToFit().clipShape(.rect(cornerRadius: 4)).frame(width: 32, height: 32)
         VStack(alignment: .leading, spacing: 2) {
           Text(verbatim: name).font(.system(size: 13, weight: .medium))

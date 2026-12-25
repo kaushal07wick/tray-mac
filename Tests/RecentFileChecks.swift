@@ -15,6 +15,26 @@ import Foundation
   let link = base.appending(path: "Link")
   for url in [zip, image, hidden, partial] { try Data("example".utf8).write(to: url) }
   try fm.createSymbolicLink(at: link, withDestinationURL: folder)
+  let folderWithSuffix = base.appending(path: "Assets.zip", directoryHint: .notDirectory)
+  try fm.createDirectory(at: folderWithSuffix, withIntermediateDirectories: false)
+  precondition(FileIcon(folder) == nil && FileIcon(folderWithSuffix) == nil)
+  let types: [String: FileIcon] = [
+    "Preview.PNG": .photo, "image.heic": .photo, "capture.mov": .video, "clip.mp4": .video,
+    "sound.mp3": .audio, "docs.tar.gz": .archive, "source.ZIP": .archive, "manual.pdf": .pdf,
+    "draft.docx": .document, "text.txt": .document, "data.csv": .sheet, "slides.pptx": .slides,
+    "View.swift": .code, "config.json": .data, "sketch.svg": .design, "type.otf": .font,
+    "image.dmg": .disk, "setup.pkg": .installer, "mesh.stl": .model, "book.epub": .book,
+    "untitled": .other, "unknown.trayfixture": .other,
+  ]
+  precondition(Set(types.values) == Set(FileIcon.allCases))
+  for (name, expected) in types {
+    let url = base.appending(path: name)
+    precondition(FileIcon(url) == expected, name)
+    let icon = FileIcon.image(for: url)
+    precondition(icon.isValid && !icon.isTemplate && FileIcon.image(for: url) === icon, name)
+  }
+  precondition(FileIcon.image(for: image) === FileIcon.image(for: base.appending(path: "new.PNG")))
+  print("PASS custom file icons, cached artwork, unknown types and native folders")
   let list = RecentFiles(defaults: defaults)
   precondition(defaults.object(forKey: RecentFiles.key) == nil)
   list.add([hidden, partial, link, URL(string: "https://example.org")!])
