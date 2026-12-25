@@ -364,26 +364,29 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   var inboxFrame: CGRect {
     CGRect(x: closedFrame.maxX - 360, y: closedFrame.maxY - panelHeight, width: 360, height: panelHeight)
   }
-  var pocketShot: Shot? {
-    guard shape == .pocket, filter == .screenshots, panelHeight >= 438,
+  var headerShot: Shot? {
+    guard filter == .screenshots, panelHeight >= 438,
           let latest = groups.first, !latest.phone else { return nil }
     return latest.shots.first
   }
-  var pocketHeaderHeight: CGFloat { pocketShot == nil ? 0 : 134 }
-  func pocketFrame(_ shot: Shot) -> CGRect {
+  var headerHeight: CGFloat { headerShot == nil ? 0 : 134 }
+  func headerFrame(_ shot: Shot) -> CGRect {
     // Fit the image above the tabs, leaving room for the selection and copy controls.
     let aspect = ratio(shot)
     let w = max(64, min(226, 124 * aspect))
     let h = max(32, min(124, 226 / aspect))
-    return CGRect(x: inboxFrame.midX - w / 2, y: inboxFrame.minY + pocketHeaderHeight - 6 - h,
+    return CGRect(x: inboxFrame.midX - w / 2, y: inboxFrame.minY + headerHeight - 6 - h,
                   width: w, height: h)
   }
   var footerHeight: CGFloat { shape == .pocket ? 38 : 0 }
-  var galleryHeight: CGFloat { panelHeight - pocketHeaderHeight - footerHeight }
+  var galleryFrame: CGRect {
+    inboxFrame.divided(atDistance: headerHeight, from: .minYEdge).remainder
+  }
+  var galleryHeight: CGFloat { galleryFrame.height - footerHeight }
   var dockFrame: CGRect {
     guard mode == 2 else { return closedFrame }
     if shape == .edge {
-      return CGRect(x: inboxFrame.minX - closedFrame.width, y: inboxFrame.midY - closedFrame.height / 2,
+      return CGRect(x: inboxFrame.minX - closedFrame.width, y: galleryFrame.midY - closedFrame.height / 2,
                     width: closedFrame.width, height: closedFrame.height)
     }
     return CGRect(x: inboxFrame.midX - 34, y: inboxFrame.maxY - footerHeight, width: 68, height: footerHeight)
@@ -410,12 +413,8 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       }
     }
     if mode == 2 {
-      var body = inboxFrame
-      if let shot = pocketShot {
-        if pocketFrame(shot).contains(p) { return true }
-        body = body.divided(atDistance: pocketHeaderHeight, from: .minYEdge).remainder
-      }
-      return RoundedRectangle(cornerRadius: 26, style: .continuous).path(in: body).contains(p)
+      if let shot = headerShot, headerFrame(shot).contains(p) { return true }
+      return RoundedRectangle(cornerRadius: 26, style: .continuous).path(in: galleryFrame).contains(p)
     }
     return false
   }

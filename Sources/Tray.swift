@@ -286,13 +286,13 @@ struct Gallery: View {
   }
   private func recent(_ row: Batch) -> some View {
     let folded = foldedRow == row.id
-    let inPocket = m.pocketShot?.id == row.id
+    let inHeader = m.headerShot?.id == row.id
     return VStack(spacing: 8) {
       HStack(spacing: 6) {
         ShotGrip(m: m, shots: row.shots) { m.selectRow(row.shots) }
         Spacer()
         CopyShots(m: m, shots: row.shots)
-        if !inPocket {
+        if !inHeader {
           Button {
             withAnimation(m.small) { foldedRow = folded ? nil : row.id }
           } label: {
@@ -301,7 +301,7 @@ struct Gallery: View {
           }.buttonStyle(Tactile()).accessibilityLabel(folded ? "Show screenshots" : "Hide screenshots")
         }
       }.frame(width: InboxLayout.rowWidth, height: 26).foregroundStyle(m.theme.ink)
-      if !folded && !inPocket { line(row) }
+      if !folded && !inHeader { line(row) }
     }
   }
   private var contents: some View {
@@ -329,7 +329,7 @@ struct Gallery: View {
           .opacity(m.filter == .files ? 0 : 1).disabled(m.filter == .files).accessibilityHidden(m.filter == .files)
       }.padding(.horizontal, 15).frame(height: 56)
       let all = m.lines
-      let rows = all.dropFirst(m.pocketShot == nil || all.count == 1 ? 0 : 1)
+      let rows = all.dropFirst(m.headerShot == nil || all.count == 1 ? 0 : 1)
       let recentID = all.prefix(2).allSatisfy { !$0.phone } ? all.prefix(2).last?.id : nil
       if m.filter == .files, let files = m.host?.recentFiles {
         RecentList(files: files, m: m)
@@ -377,11 +377,11 @@ struct Gallery: View {
   }
   var body: some View {
     VStack(spacing: 0) {
-      if let shot = m.pocketShot {
-        let rect = m.pocketFrame(shot)
+      if let shot = m.headerShot {
+        let rect = m.headerFrame(shot)
         Thumb(m: m, items: [shot], w: rect.width, h: rect.height)
           .position(x: rect.midX - m.inboxFrame.minX, y: rect.midY - m.inboxFrame.minY)
-          .frame(width: m.inboxFrame.width, height: m.pocketHeaderHeight)
+          .frame(width: m.inboxFrame.width, height: m.headerHeight)
       }
       contents.padding(.bottom, m.footerHeight)
         .background { ThemePanel(theme: m.theme) }

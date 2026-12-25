@@ -157,7 +157,10 @@ import SwiftUI
     await settle(index == 1 ? "edge-open" : nil)
     let control = m.dockFrame
     precondition(m.hit(CGPoint(x: control.midX, y: control.midY)))
-    if style == .edge { precondition(control.maxX == m.inboxFrame.minX) }
+    if style == .edge {
+      precondition(m.headerShot?.id == ids.first)
+      precondition(control.maxX == m.galleryFrame.minX && control.midY == m.galleryFrame.midY)
+    }
     click(CGPoint(x: control.midX, y: size.height - control.midY))
     await settle(index == 1 ? "edge-closed" : "pocket-closed")
     precondition(m.mode == 0)
@@ -385,7 +388,7 @@ import SwiftUI
   let newest = m.all[0], oldest = m.all[3]
   let firstTile = grabs(m.lines[0]).first { $0.shots.first?.id == newest.id }!
   let lastTile = grabs(recent).first { $0.shots.first?.id == oldest.id }!
-  precondition(firstTile.bounds.height == 124 && m.pocketShot?.id == newest.id)
+  precondition(firstTile.bounds.height == 124 && m.headerShot?.id == newest.id)
   try verifyDrag(firstTile, [newest])
   click(center(firstTile), .command)
   await settle()
@@ -404,22 +407,25 @@ import SwiftUI
   let strip = try Checks.fixture(root.appending(path: "menu-strip.png"), 786, 134, 2)
   m.receive([strip], phone: false)
   m.show()
-  let pocket = m.pocketShot!
-  m.hot = pocket.id
-  await settle("pocket-strip")
-  let tabTop = m.inboxFrame.minY + m.pocketHeaderHeight
-  let preview = grabs(m.groups[0]).first { $0.bounds.width == 226 }!
-  let rect = preview.convert(preview.bounds, to: nil)
-  precondition(abs(size.height - rect.minY - (tabTop - 6)) < 1 && rect.height < 40)
-  precondition(m.hit(CGPoint(x: rect.midX, y: size.height - rect.midY)))
-  precondition(!m.hit(CGPoint(x: rect.minX - 20, y: tabTop - 20)))
-  precondition(!m.hit(CGPoint(x: rect.midX, y: tabTop - 75)))
-  let copy = grabs(m.groups[0]).first { $0.bounds.height == 29 }!
-  precondition(rect.contains(copy.convert(copy.bounds, to: nil)))
-  try verifyDrag(preview, [pocket])
+  for style in [TrayShape.edge, .pocket] {
+    m.shape = style
+    let shot = m.headerShot!
+    m.hot = shot.id
+    await settle(style == .edge ? "edge-strip" : "pocket-strip")
+    let tabTop = m.galleryFrame.minY
+    let preview = grabs(m.groups[0]).first { $0.bounds.width == 226 }!
+    let rect = preview.convert(preview.bounds, to: nil)
+    precondition(abs(size.height - rect.minY - (tabTop - 6)) < 1 && rect.height < 40)
+    precondition(m.hit(CGPoint(x: rect.midX, y: size.height - rect.midY)))
+    precondition(!m.hit(CGPoint(x: rect.minX - 20, y: tabTop - 20)))
+    precondition(!m.hit(CGPoint(x: rect.midX, y: tabTop - 75)))
+    let copy = grabs(m.groups[0]).first { $0.bounds.height == 29 }!
+    precondition(rect.contains(copy.convert(copy.bounds, to: nil)))
+    try verifyDrag(preview, [shot])
+  }
   m.dismiss(m.all)
   await settle()
-  print("PASS wide Pocket preview sits six points above tabs with no hit target behind it")
+  print("PASS wide Pocket and Edge Tab previews sit six points above tabs with no hit target behind it")
 
   m.receive(Array(files.prefix(4)), phone: true)
   await settle("drop-stack")

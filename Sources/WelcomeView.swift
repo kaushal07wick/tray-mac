@@ -131,7 +131,7 @@ private struct TourIllustration: View {
     model.inboxFrame.offsetBy(dx: width - size.width, dy: height - size.height)
   }
   private var grip: CGPoint {
-    var aboveBatch = model.pocketHeaderHeight
+    var aboveBatch = model.headerHeight
     if aboveBatch == 0, let first = model.all.first {
       aboveBatch = model.tileSize(first, count: 1).height + 12
     }
