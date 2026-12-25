@@ -37,7 +37,32 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
   @Published var update: TrayUpdates?
   @Published var imageSession: ImageSession?
   @Published var tool: TrayTool?
-  @Published var collection = [URL]()
+  @Published var work: WorkPage?
+  @Published var smartDrop: SmartDrop?
+  @Published var privateMode = false
+  @Published var fileSelection: [URL]?
+  @Published var focusedFile: URL?
+  @Published var suggestedNames = [URL: String]()
+  @Published private(set) var collectionName = "Quick"
+  @Published private(set) var collections: [String: [URL]] = ["Quick": []] {
+    didSet {
+      let saved = collections.filter { $0.key != "Quick" }
+      if let data = try? JSONEncoder().encode(saved) {
+        history?.defaults.set(data, forKey: "namedCollections")
+      }
+    }
+  }
+  var collection: [URL] {
+    get { collections[collectionName] ?? [] }
+    set { collections[collectionName] = newValue }
+  }
+  var allCollected: Set<URL> { Set(collections.values.joined()) }
+  @Published var cleanupDays = 0 {
+    didSet { history?.defaults.set(cleanupDays, forKey: "cleanupDays") }
+  }
+  @Published private(set) var snippets = [String]() {
+    didSet { history?.defaults.set(snippets, forKey: "savedSnippets") }
+  }
   @Published var pinned = Set<URL>() {
     didSet { history?.defaults.set(pinned.map(\.path), forKey: "pinnedShots") }
   }
@@ -45,25 +70,62 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     didSet {
       let paths = history?.defaults.stringArray(forKey: "pinnedShots") ?? []
       pinned = Set(paths.map { URL(fileURLWithPath: $0) })
+      guard let defaults = history?.defaults else { return }
+      if let data = defaults.data(forKey: "namedCollections"),
+         let saved = try? JSONDecoder().decode([String: [URL]].self, from: data) {
+        collections.merge(saved.mapValues { $0.filter(\.isFileURL) }) { old, _ in old }
+      }
+      snippets = defaults.stringArray(forKey: "savedSnippets") ?? []
+      cleanupDays = defaults.integer(forKey: "cleanupDays")
     }
   }
-  @Published private(set) var undoAction: ((Model) -> Void)?
-  private var discardRemoval: (() -> Void)?
-  func saveUndo(discard: (() -> Void)? = nil, restore: @escaping (Model) -> Void) {
-    clearUndo()
-    undoAction = restore
-    discardRemoval = discard
+  @Published private var removals = [(restore: (Model) -> Void, discard: (() -> Void)?, bytes: Int64)]()
+  var undoAction: ((Model) -> Void)? { removals.last?.restore }
+  var undoCount: Int { removals.count }
+  var undoBytes: Int64 { removals.reduce(0) { $0 + $1.bytes } }
+  func saveUndo(bytes: Int64 = 0, discard: (() -> Void)? = nil, restore: @escaping (Model) -> Void) {
+    if removals.count == 10 { removals.removeFirst().discard?() }
+    removals.append((restore, discard, bytes))
   }
   func clearUndo() {
-    discardRemoval?()
-    discardRemoval = nil
-    undoAction = nil
+    for entry in removals { entry.discard?() }
+    removals.removeAll()
   }
   func undoRemoval() {
-    guard let restore = undoAction else { return }
-    discardRemoval = nil
-    undoAction = nil
-    withAnimation(small) { restore(self) }
+    guard let entry = removals.popLast() else { return }
+    withAnimation(small) { entry.restore(self) }
+  }
+  func chooseCollection(_ title: String) {
+    let name = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+    guard !name.isEmpty else { return }
+    if collections[name] == nil { collections[name] = [] }
+    collectionName = name
+  }
+  func deleteEmptyCollection() {
+    guard collection.isEmpty, collectionName != "Quick" else { return }
+    let name = collectionName
+    collectionName = "Quick"
+    collections[name] = nil
+  }
+  func removeCollected(_ urls: [URL]) {
+    let name = collectionName
+    let old = collection
+    let removed = Set(urls)
+    collection.removeAll { removed.contains($0) }
+    saveUndo { model in
+      model.chooseCollection(name)
+      let newer = model.collection
+      model.collection = old
+      model.collect(newer)
+    }
+  }
+  func saveSnippet(_ text: String) {
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    guard text.utf8.count <= 64 * 1024 else { warn("Snippets can be up to 64 KB."); return }
+    snippets = [text] + snippets.filter { $0 != text }
+  }
+  func deleteSnippet(_ text: String) {
+    snippets.removeAll { $0 == text }
   }
   func removeFile(_ url: URL, from files: RecentFiles) {
     if latestFile == url { presentFile(nil) }
@@ -82,6 +144,20 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     var seen = Set(collection)
     let extra = urls.filter { $0.isFileURL && seen.insert($0).inserted }
     if !extra.isEmpty { collection += extra }
+  }
+  // Never expire a capture if its original has moved or changed.
+  func expiredCopies(now: Date = Date()) -> [Shot] {
+    guard let history, [7, 30, 90].contains(cleanupDays) else { return [] }
+    let protected = pinned.union(allCollected)
+    let before = now.addingTimeInterval(-Double(cleanupDays) * 86_400)
+    return groups.filter { ($0.receivedAt ?? .distantFuture) < before }.flatMap(\.shots).filter {
+      !protected.contains($0.stored.url) && !protected.contains($0.file.url)
+        && $0.source?.current == true && history.owns($0.stored)
+    }
+  }
+  func cleanExpired(now: Date = Date()) {
+    let items = expiredCopies(now: now)
+    if !items.isEmpty { dismiss(items) }
   }
   func saveHistory() {
     history?.save(groups, preserving: host?.blocked ?? [])
@@ -119,6 +195,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       groups.append(contentsOf: makeGroups(valid, phone: phone, receivedAt: receivedAt))
     }
     trim()
+    cleanExpired()
   }
   private func trim() {
     var kept = 0
@@ -127,11 +204,11 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       kept += batch.shots.count
       return keep
     }
-    let protected = pinned.union(collection)
+    let protected = pinned.union(allCollected)
     let saved = groups.dropFirst(retained.count).compactMap { batch -> Batch? in
       var batch = batch
       batch.shots.removeAll { shot in
-        if protected.contains(shot.stored.url) { return false }
+        if protected.contains(shot.stored.url) || shot.source.map({ protected.contains($0.url) }) == true { return false }
         history?.discard(shot.stored)
         return true
       }
@@ -156,6 +233,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       trim()
       if host?.trayHidden != true { announce(newest) }
     }
+    if mode == 0 { cleanExpired(now: now) }
     saveHistory()
     // Only live arrivals copy. Restored history and tutorial samples stay off the clipboard.
     if autoCopy && !manual { write(newest.shots, to: clipboard, automatic: true) }
@@ -426,7 +504,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     CGRect(x: closedFrame.maxX - 360, y: closedFrame.maxY - panelHeight, width: 360, height: panelHeight)
   }
   var headerShot: Shot? {
-    guard imageSession == nil, tool == nil, filter == .screenshots, panelHeight >= 438,
+    guard work == nil, imageSession == nil, tool == nil, filter == .screenshots, panelHeight >= 438,
           let latest = groups.first, !latest.phone else { return nil }
     return latest.shots.first
   }
@@ -457,6 +535,8 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     return RoundedRectangle(cornerRadius: 10, style: .continuous).path(in: dockFrame).contains(p)
   }
   func hit(_ p: CGPoint) -> Bool {
+    if privateMode { return overDock(p) }
+    if smartDrop?.contains(p) == true { return true }
     if popup?.frame.contains(p) == true { return true }
     if let bar = stackBar, Capsule().path(in: bar).contains(p) { return true }
     if overDock(p) { return true }
@@ -497,6 +577,9 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     }
   }
   func fold(collapseStack: Bool = false) {
+    work = nil
+    fileSelection = nil
+    focusedFile = nil
     if imageSession?.editing == false { imageSession = nil }
     if popup != nil { popup = nil }
     withAnimation(flow) {
@@ -520,8 +603,11 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       let affected = groups.filter { $0.shots.contains { gone.contains($0.id) } }
       let order = groups.map(\.id)
       let pins = pinned.intersection(paths)
-      let collected = collection.filter(paths.contains)
-      saveUndo(discard: { [history] in
+      let collected = collections.mapValues { $0.filter(paths.contains) }.filter { !$0.value.isEmpty }
+      let bytes = items.reduce(Int64(0)) { sum, item in
+        sum + (history?.owns(item.stored) == true ? item.stored.size : 0)
+      }
+      saveUndo(bytes: bytes, discard: { [history] in
         for item in items { history?.discard(item.stored) }
       }) { model in
         for original in affected {
@@ -539,13 +625,18 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
           }
         }
         model.pinned.formUnion(pins)
-        model.collect(collected)
+        for (name, urls) in collected {
+          let existing = Set(model.collections[name] ?? [])
+          model.collections[name, default: []] += urls.filter { !existing.contains($0) }
+        }
         model.trim()
         model.saveHistory()
       }
     }
     pinned.subtract(paths)
-    collection.removeAll(where: paths.contains)
+    for name in collections.keys where collections[name]?.contains(where: paths.contains) == true {
+      collections[name]?.removeAll(where: paths.contains)
+    }
     withAnimation(flow) {
       hot = nil
       groups = groups.compactMap { b in

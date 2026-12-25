@@ -6,11 +6,29 @@ extension Controller {
   }
 
   func editImage(_ url: URL, export: Bool = false) {
-    presentImage(ImageSession(url, page: export ? .convert : .markup))
+    let page: ImageSession.Page = export ? .convert : .markup
+    if let active = model.imageSession, active.url == url, active.editing {
+      active.page = page
+      presentImage(active)
+    } else {
+      presentImage(ImageSession(url, page: page))
+    }
+  }
+
+  func editImage(_ url: URL, action: ImageAction) {
+    let active = model.imageSession
+    let session = active.flatMap { $0.url == url ? $0 : nil } ?? ImageSession(url, page: .markup)
+    session.run(action)
+    presentImage(session)
   }
 
   private func presentImage(_ session: ImageSession) {
-    guard !trayHidden, model.imageSession?.saving != true else { return }
+    guard !trayHidden, !model.privateMode, model.imageSession?.saving != true else { return }
+    if session.edits == nil, let name = model.suggestedNames[session.shot?.stored.url ?? session.url] {
+      session.filename = (name as NSString).deletingPathExtension
+    }
+    model.work = nil
+    model.fileSelection = nil
     if model.mode != 2 { model.show() }
     model.cancelSelection()
     model.hot = nil
@@ -18,19 +36,66 @@ extension Controller {
   }
 }
 
+// Serialize trial encodes so slider scrubbing cannot queue up full-size bitmaps.
+private actor Conversion {
+  static let shared = Conversion()
+
+  struct Output {
+    let data: Data
+    let size: CGSize
+    let preview: CGImage
+  }
+
+  func render(_ image: ImageEdits, format: ImageEdits.Format, quality: Double, scale: Double,
+              target: Int?) throws -> Output {
+    let data = try image.encoded(format: format, quality: quality, scale: scale, targetBytes: target)
+    try Task.checkCancellation()
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let width = info[kCGImagePropertyPixelWidth] as? Int,
+          let height = info[kCGImagePropertyPixelHeight] as? Int,
+          let preview = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 900,
+            kCGImageSourceShouldCacheImmediately: true
+          ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
+    return Output(data: data, size: CGSize(width: width, height: height), preview: preview)
+  }
+}
+
 @MainActor final class ImageSession: ObservableObject {
-  enum Page { case preview, markup, convert }
+  enum Page { case preview, markup, text, convert }
   let url: URL
   let shot: Shot?
   @Published var page: Page
   @Published private(set) var preview: NSImage?
-  @Published var edits: ImageEdits?
-  @Published var format: ImageEdits.Format
-  @Published var quality = 0.82
-  @Published var scale = 1.0
+  @Published var edits: ImageEdits? {
+    didSet {
+      invalidate()
+      recognized = nil
+      if edits?.redacted == true { filename = nil }
+    }
+  }
+  @Published var format: ImageEdits.Format { didSet { invalidate() } }
+  @Published var quality = 0.82 { didSet { invalidate() } }
+  @Published var scale = 1.0 { didSet { invalidate() } }
+  @Published var limitKB: Int? { didSet { invalidate() } }
+  @Published var customKB = "" { didSet { invalidate() } }
   @Published var saving = false
   @Published var error: String?
+  @Published private(set) var request: ImageAction?
+  @Published var filename: String?
+  @Published private(set) var recognized: String?
+  @Published private(set) var textAction: ImageAction = .text
+  @Published fileprivate var conversion: Conversion.Output?
+  private(set) var revision = 0
+
   var editing: Bool { page != .preview }
+  var targetBytes: Int? {
+    guard let limitKB else { return nil }
+    let value = limitKB == 0 ? Int(customKB) ?? 0 : limitKB
+    return (1...1_000_000).contains(value) ? value * 1000 : nil
+  }
+  var invalidLimit: Bool { limitKB != nil && targetBytes == nil }
 
   init(_ url: URL, page: Page, shot: Shot? = nil) {
     self.url = url
@@ -39,27 +104,106 @@ extension Controller {
     format = page == .convert ? .jpeg : .png
   }
 
+  private func invalidate() {
+    revision &+= 1
+    conversion = nil
+    error = nil
+  }
+
+  func run(_ action: ImageAction) {
+    guard !saving, request == nil else { return }
+    error = nil
+    switch action {
+    case .text, .summary, .translate:
+      page = .text
+      textAction = action
+      if recognized != nil { return }
+    case .name, .redact, .cutout: page = .markup
+    }
+    request = action
+  }
+
+  func cancelRequest() {
+    request = nil
+    if page == .text { page = .markup }
+  }
+
   func load() async {
     if !editing, let file = shot?.file {
       let image = await Task.detached(priority: .userInitiated) { file.thumbnail(limit: 960) }.value
       if !Task.isCancelled, let image { preview = NSImage(cgImage: image, size: .zero) }
       return
     }
-    guard edits == nil else { return }
-    let file = shot?.file.url ?? url
-    let image = await Task.detached(priority: .userInitiated) { ImageEdits(file) }.value
-    guard !Task.isCancelled else { return }
-    if let image { edits = image } else { error = "Couldn’t open this image." }
+    if edits == nil {
+      let file = shot?.file.url ?? url
+      let image = await Task.detached(priority: .userInitiated) { ImageEdits(file) }.value
+      guard !Task.isCancelled else { return }
+      guard let image else { request = nil; error = "Couldn’t open this image."; return }
+      edits = image
+    }
+    guard let request, let edits else { return }
+    defer { if !Task.isCancelled { self.request = nil } }
+    do {
+      switch request {
+      case .cutout:
+        let image = try await ImageIntelligence.foreground(edits.original)
+        try Task.checkCancellation()
+        guard let image else { error = "No foreground subject found."; return }
+        self.edits?.removeBackground(image)
+        format = .png
+        limitKB = nil
+      case .redact:
+        let areas = try await ImageIntelligence.sensitiveRegions(edits.original)
+        try Task.checkCancellation()
+        self.edits?.redact(areas)
+        if areas.isEmpty { error = "No matches. Drag to cover private details." }
+      case .text, .summary, .translate, .name:
+        let image = try await Task.detached { try edits.analysisImage() }.value
+        try Task.checkCancellation()
+        if request == .name {
+          let name = await ImageIntelligence.filename(image)
+          try Task.checkCancellation()
+          filename = name ?? edits.name
+        } else {
+          let text = try await ImageIntelligence.text(image)
+          try Task.checkCancellation()
+          recognized = text
+        }
+      }
+    } catch {
+      if !Task.isCancelled { self.error = "Couldn’t process this image on this Mac." }
+    }
+  }
+
+  func measure() async {
+    guard page == .convert || (page == .markup && limitKB != nil), let edits, conversion == nil, !invalidLimit,
+          format.accepts(edits.size(scale: scale)) else { return }
+    let version = revision
+    do {
+      try await Task.sleep(for: .milliseconds(180))
+      guard version == revision else { return }
+      let output = try await Conversion.shared.render(edits, format: format, quality: quality,
+                                                      scale: scale, target: targetBytes)
+      if !Task.isCancelled, version == revision { conversion = output }
+    } catch {
+      if !Task.isCancelled, version == revision { self.error = "Try a larger limit or a different format." }
+    }
   }
 
   func save(in model: Model) {
-    guard !saving, let edits, let history = model.history, format.accepts(edits.size(scale: scale)) else { return }
+    guard !saving, request == nil, !invalidLimit, let edits, let history = model.history,
+          format.accepts(edits.size(scale: scale)) else { return }
+    let output = conversion?.data
+    let name = filename?.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard name?.isEmpty != true, name?.contains("/") != true, name?.hasPrefix(".") != true,
+          (name?.utf8.count ?? 0) < 230 else { error = "Enter a shorter filename without a slash."; return }
     saving = true
     Task {
       defer { saving = false }
       do {
-        let copy = try await Task.detached(priority: .userInitiated) { [format, quality, scale] in
-          try edits.save(to: history, format: format, quality: quality, scale: scale)
+        let copy = try await Task.detached(priority: .userInitiated) { [format, quality, scale, targetBytes] in
+          try edits.save(to: history, format: format, quality: quality, scale: scale, targetBytes: targetBytes,
+                         encoded: output, filename: name)
         }.value
         if model.imageSession === self {
           model.imageSession = nil
@@ -79,6 +223,7 @@ private extension ImageEdits.Tool {
     case .highlight: "Drag across an area to highlight it."
     case .blur: "Drag to blur. Details may remain visible."
     case .crop: "Drag around the part you want to keep."
+    case .redact: "Drag to cover private details. Review before sharing."
     }
   }
 }
@@ -87,6 +232,7 @@ struct ImageEditor: View {
   @ObservedObject var m: Model
   @ObservedObject var session: ImageSession
   @State private var tool = ImageEdits.Tool.arrow
+  @State private var comparing = false
   @GestureState private var drag: DragGesture.Value?
 
   private func mark(_ edits: ImageEdits, _ value: DragGesture.Value, in size: CGSize) -> ImageEdits.Mark {
@@ -105,7 +251,7 @@ struct ImageEditor: View {
       let size = CGSize(width: area.width * zoom, height: area.height * zoom)
       Canvas { context, size in
         let bounds = CGRect(origin: .zero, size: size)
-        if let image = edits.original.cropping(to: area) {
+        if let image = edits.layers.cropping(to: area) {
           context.draw(Image(decorative: image, scale: 1), in: bounds)
         }
         let draft = drag.map { mark(edits, $0, in: size) }
@@ -165,20 +311,149 @@ struct ImageEditor: View {
       if session.editing {
         HStack(spacing: 1) {
           option("Markup", session.page == .markup) { session.page = .markup }
+          option("Text", session.page == .text) { session.run(.text) }
           option("Convert", session.page == .convert) { session.page = .convert }
         }.padding(2).background(.black.opacity(0.10), in: Capsule())
+          .disabled(session.request != nil)
         Button { session.edits?.undo() } label: {
           Image(systemName: "arrow.uturn.backward").frame(width: 27, height: 30)
-        }.disabled(session.edits?.marks.isEmpty != false)
+        }.disabled(session.edits?.marks.isEmpty != false || session.request != nil || session.page == .text)
           .opacity(session.edits?.marks.isEmpty == false ? 1 : 0.42).help("Undo (⌘Z)").accessibilityLabel("Undo edit")
       } else if let shot = session.shot {
-        Text(verbatim: session.url.lastPathComponent).fontWeight(.semibold).lineLimit(1)
+        Text(verbatim: m.suggestedNames[shot.stored.url] ?? m.suggestedNames[session.url] ?? session.url.lastPathComponent)
+          .fontWeight(.semibold).lineLimit(1)
           .truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
         Button { m.copy([shot]) } label: {
           Image(systemName: m.confirmed([shot]) ? "checkmark" : "square.on.square").frame(width: 28, height: 30)
         }.help("Copy (⌘C)").accessibilityLabel("Copy image")
       }
     }.font(.system(size: 14, weight: .semibold)).frame(height: 49)
+  }
+
+  @ViewBuilder private func picture(_ edits: ImageEdits) -> some View {
+    ZStack {
+      if comparing {
+        Image(decorative: edits.original, scale: 1).resizable().scaledToFit()
+          .overlay(alignment: .top) {
+            Text("Original").font(.caption).foregroundStyle(.white)
+              .padding(.horizontal, 10).padding(.vertical, 4).background(.black.opacity(0.68), in: Capsule())
+          }
+      } else if session.page == .convert, let preview = session.conversion?.preview {
+        Image(decorative: preview, scale: 1).resizable().scaledToFit()
+      } else {
+        editor(edits)
+      }
+    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      .padding(7).background(.black.opacity(0.10), in: .rect(cornerRadius: 12))
+  }
+
+  private var markup: some View {
+    VStack(spacing: 3) {
+      HStack(spacing: 0) {
+        ForEach(ImageEdits.Tool.allCases, id: \.self) { choice in
+          option(choice.rawValue, tool == choice) {
+            comparing = false
+            session.error = nil
+            tool = choice
+          }
+        }
+      }
+      HStack(spacing: 0) {
+        option("Remove BG", false) { session.run(.cutout) }
+          .disabled(session.edits?.cutoutApplied == true).help("Remove background")
+        option("Auto Redact", false) { tool = .redact; session.run(.redact) }
+          .help("Cover likely faces, contact details and sensitive text. Always review the result.")
+        option("Name", session.filename != nil) { session.run(.name) }
+          .help("Suggest a name for the saved copy")
+      }.background(.black.opacity(0.08), in: Capsule())
+    }.padding(.top, 6)
+  }
+
+  private var conversion: some View {
+    VStack(spacing: 4) {
+      HStack(spacing: 0) {
+        ForEach(ImageEdits.Format.allCases, id: \.self) { format in
+          option(format.rawValue, session.format == format) { session.format = format }
+        }
+      }
+      HStack(spacing: 0) {
+        option("No cap", session.limitKB == nil) { session.limitKB = nil }
+        ForEach([500, 1000, 5000], id: \.self) { kb in
+          option(kb < 1000 ? "500 KB" : "\(kb / 1000) MB", session.limitKB == kb) { session.limitKB = kb }
+        }
+        option("Custom", session.limitKB == 0) { session.limitKB = 0 }
+      }.background(.black.opacity(0.08), in: Capsule())
+      if session.limitKB == 0 {
+        HStack {
+          Text("Max size")
+          TextField("e.g. 750", text: $session.customKB).textFieldStyle(.plain)
+            .padding(.horizontal, 8).frame(height: 25).background(.black.opacity(0.12), in: Capsule())
+          Text("KB")
+        }
+      } else if session.format != .png {
+        slider("Quality", $session.quality, minimum: 0.01)
+      }
+      slider("Scale", $session.scale, minimum: 0.05)
+    }.padding(.top, 5)
+  }
+
+  private func status(_ edits: ImageEdits) -> String {
+    if let error = session.error { return error }
+    if !session.format.accepts(edits.size(scale: session.scale)) { return "Reduce scale to fit WebP’s 16,383 px limit." }
+    if session.invalidLimit { return "In Convert, enter a size from 1 to 1,000,000 KB." }
+    if edits.firstFrameOnly { return "Only the first frame will be saved." }
+    if edits.redacted { return "Review the image. Detection can miss private details." }
+    if session.page == .markup { return tool.hint }
+    if session.limitKB != nil { return "Quality or dimensions may decrease to fit." }
+    return session.format == .png ? "Lossless PNG" : "Original stays unchanged."
+  }
+
+  private func controls(_ edits: ImageEdits) -> some View {
+    let size = session.conversion?.size ?? edits.size(scale: session.scale)
+    return VStack(spacing: 0) {
+      picture(edits)
+      if session.page == .markup { markup } else { conversion }
+      if let name = session.filename {
+        HStack {
+          TextField("Filename", text: Binding(get: { name }, set: { session.filename = $0 }))
+            .textFieldStyle(.plain).padding(.horizontal, 8).frame(height: 26)
+            .background(.black.opacity(0.12), in: Capsule())
+          Text(".\(session.format.ext)")
+          Button { session.filename = nil } label: { Image(systemName: "xmark") }
+            .accessibilityLabel("Use original name")
+        }.padding(.top, 6)
+      }
+      Text(status(edits)).font(.system(size: 11.5)).foregroundStyle(m.theme.ink.opacity(0.8))
+        .lineLimit(1).minimumScaleFactor(0.86).frame(height: 25)
+      HStack(spacing: 6) {
+        Button { comparing.toggle() } label: {
+          Image(systemName: "rectangle.lefthalf.filled").font(.system(size: 15))
+            .frame(width: 28, height: 30).foregroundStyle(comparing ? m.theme.accent : m.theme.ink)
+        }.help("Compare with original").accessibilityLabel(comparing ? "Show changes" : "Show original")
+        VStack(alignment: .leading, spacing: 1) {
+          Text("\(Int(size.width)) × \(Int(size.height)) px").monospacedDigit()
+          if session.page == .convert {
+            if let data = session.conversion?.data {
+              Text(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file))
+                .font(.caption).foregroundStyle(m.theme.accent)
+            } else if session.error == nil && !session.invalidLimit {
+              Text("Calculating size…").font(.caption)
+            }
+          }
+        }
+        Spacer()
+        Button { session.save(in: m) } label: {
+          HStack(spacing: 6) {
+            if session.saving { ProgressView().controlSize(.mini) }
+            else { Image(systemName: "square.and.arrow.down") }
+            Text(session.saving ? "Saving…" : "Save Copy")
+          }.fontWeight(.semibold).foregroundStyle(m.theme.accent)
+            .padding(.horizontal, 14).frame(height: 31)
+            .background(m.theme.accent.opacity(0.18), in: Capsule())
+        }.disabled(!session.format.accepts(size) || session.invalidLimit || session.limitKB != nil && session.conversion == nil)
+          .keyboardShortcut(.defaultAction)
+      }
+    }
   }
 
   var body: some View {
@@ -195,38 +470,16 @@ struct ImageEditor: View {
           option("Quick Markup", true) { session.page = .markup }
           option("Compress or Convert", true) { session.format = .jpeg; session.page = .convert }
         }.padding(.top, 10)
-      } else if let edits = session.edits {
-        let output = edits.size(scale: session.scale)
-        editor(edits).padding(7).background(.black.opacity(0.10), in: .rect(cornerRadius: 12))
-        if session.page == .markup {
-          HStack(spacing: 0) {
-            ForEach(ImageEdits.Tool.allCases, id: \.self) { choice in
-              option(choice.rawValue, tool == choice) { tool = choice }
-            }
-          }.padding(.top, 8)
-        } else {
-          HStack(spacing: 0) {
-            ForEach(ImageEdits.Format.allCases, id: \.self) { format in
-              option(format.rawValue, session.format == format) { session.format = format }
-            }
-          }.padding(.vertical, 5)
-          if session.format != .png { slider("Quality", $session.quality, minimum: 0.01) }
-          slider("Scale", $session.scale, minimum: 0.05)
-        }
-        Text(session.error ?? (!session.format.accepts(output) ? "Reduce scale to fit WebP’s 16,383 px limit." :
-          edits.firstFrameOnly ? "Only the first frame will be saved." :
-          session.page == .markup ? tool.hint : session.format == .png ? "Lossless PNG" : "Original stays unchanged."))
-          .font(.system(size: 11.5)).foregroundStyle(m.theme.ink.opacity(0.8)).frame(height: 25)
-        HStack {
-          Text("\(Int(output.width)) × \(Int(output.height)) px").monospacedDigit()
-          Spacer()
-          Button { session.save(in: m) } label: {
-            Label(session.saving ? "Saving…" : "Save Copy", systemImage: "square.and.arrow.down")
-              .fontWeight(.semibold).foregroundStyle(m.theme.accent)
-              .padding(.horizontal, 14).frame(height: 31)
-              .background(m.theme.accent.opacity(0.18), in: Capsule())
-          }.disabled(!session.format.accepts(output)).keyboardShortcut(.defaultAction)
-        }
+      } else if let request = session.request {
+        VStack(spacing: 14) {
+          ProgressView().controlSize(.small)
+          Text(request.rawValue)
+          Button("Cancel") { session.cancelRequest() }.foregroundStyle(m.theme.accent)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if session.page == .text, let recognized = session.recognized {
+        ImageTextView(m: m, text: recognized, initial: session.textAction).id(session.textAction)
+      } else if let edits = session.edits, session.page != .text {
+        controls(edits)
       } else {
         Group {
           if let error = session.error { Text(error) } else { ProgressView().controlSize(.small) }
@@ -237,6 +490,9 @@ struct ImageEditor: View {
     .frame(width: 360, height: m.galleryHeight)
     .foregroundStyle(m.theme.ink).font(.system(size: 12.5, weight: .medium))
     .buttonStyle(Tactile()).disabled(session.saving)
-    .task(id: session.editing) { await session.load() }
+    .task(id: session.request?.rawValue ?? (session.editing ? "edit" : "preview")) { await session.load() }
+    .task(id: session.page == .convert || session.limitKB != nil ? session.revision : nil) { await session.measure() }
+    .onChange(of: session.page) { comparing = false }
+    .onChange(of: session.request) { comparing = false }
   }
 }

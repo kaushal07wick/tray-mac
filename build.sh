@@ -36,7 +36,8 @@ if [[ ${1:-} == test ]]; then
   "$build/watch"
   xcrun swiftc "${flags[@]}" "${appFlags[@]}" -D TESTS Sources/*.swift Tests/Checks.swift Tests/Dismissal.swift \
     Tests/Inbox.swift Tests/History.swift Tests/ImageDrops.swift Tests/RecentFileChecks.swift \
-    Tests/ClipboardChecks.swift Tests/EditorChecks.swift Tests/SearchChecks.swift Tests/ToolChecks.swift -o "$build/check"
+    Tests/ClipboardChecks.swift Tests/EditorChecks.swift Tests/SearchChecks.swift Tests/ToolChecks.swift \
+    Tests/LibraryChecks.swift Tests/BatchChecks.swift Tests/PowerChecks.swift -o "$build/check"
   "$build/check"
   exit 0
 fi

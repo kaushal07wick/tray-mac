@@ -62,6 +62,7 @@ extension Controller {
 
   func shortcut(_ item: NSMenuItem) -> String? {
     switch item.title {
+    case "Commands", "More Actions": "⌘K"
     case "Search": "⌘F"
     case "Undo Removal": "⌘Z"
     default: nil

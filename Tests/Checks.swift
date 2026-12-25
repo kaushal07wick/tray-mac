@@ -123,6 +123,9 @@ import UniformTypeIdentifiers
     try await checkClipboardHistory(root: root)
     try await checkEditor(root: root)
     try await checkSearch(root: root)
+    try await checkLibrary(root: root)
+    try await checkBatch(root: root)
+    try await checkPower(root: root, board: board)
     try await checkTools(root: root, board: board)
     try await checkInbox(root: root, board: board, pref: pref)
     if ProcessInfo.processInfo.environment["TRAY_INBOX_ONLY"] == "1" { return }

@@ -16,6 +16,9 @@ enum TrayTool: String, CaseIterable {
 
 extension Controller {
   func openTool(_ tool: TrayTool?) {
+    guard !model.privateMode else { return }
+    model.work = nil
+    model.fileSelection = nil
     if trayHidden { toggleTrayVisibility() }
     if model.mode != 2 { model.show() }
     model.imageSession = nil
@@ -50,6 +53,16 @@ extension Controller {
       addAction(menu, "Quick Markup…", "pencil.tip") { $0.editImage(shot?.file.url ?? url) }
       addAction(menu, "Compress or Convert…", "photo") { $0.editImage(shot?.file.url ?? url, export: true) }
     }
+    if FileIcon(url) == .video {
+      addAction(menu, "Video Tools", "film") { $0.openWork(.video(url)) }
+    }
+    if url.hasDirectoryPath {
+      addAction(menu, options.favorites.contains(url) ? "Remove Destination" : "Favorite Folder", "folder.badge.plus") { $0.favoriteFolder(url) }
+    }
+    addAction(menu, "More Actions", "command") { c in
+      let batch = c.actionItems
+      c.openWork(.commands(batch.contains(url) ? batch : [url]))
+    }
     return menu
   }
 
@@ -67,6 +80,9 @@ extension Controller {
   func toolsMenu() -> NSMenu {
     let menu = NSMenu(title: "Tools")
     menu.delegate = self
+    addAction(menu, "Commands", "command") { $0.openWork(.commands($0.actionItems)) }
+    addAction(menu, "Customize Tray", "slider.horizontal.3") { $0.openWork(.settings) }
+    menu.addItem(.separator())
     for tool in TrayTool.allCases {
       addAction(menu, tool.rawValue, tool.icon) { $0.openTool(tool) }
     }
@@ -100,7 +116,7 @@ extension Controller {
   }
 
   func arrivalFeedback() {
-    if !trayHidden { model.arrivalPulse &+= 1 }
+    if !trayHidden && !model.privateMode { model.arrivalPulse &+= 1 }
     if preferences.bool(forKey: "arrivalSound") { NSSound(named: "Pop")?.play() }
   }
 
@@ -131,19 +147,6 @@ extension Controller {
   }
 }
 
-extension Model {
-  func removeCollected(_ urls: [URL]) {
-    let old = collection
-    let removed = Set(urls)
-    collection.removeAll { removed.contains($0) }
-    saveUndo { model in
-      let newer = model.collection
-      model.collection = old
-      model.collect(newer)
-    }
-  }
-}
-
 struct TrayToolsView: View {
   @ObservedObject var m: Model
   @ObservedObject var files: RecentFiles
@@ -168,7 +171,10 @@ struct TrayToolsView: View {
       switch tool {
       case .search: TraySearch(m: m, files: files)
       case .clipboard: ClipboardView(history: host.clipboardHistory, m: m)
-      case .pinned, .collection: library
+      case .pinned: library
+      case .collection:
+        CollectionPicker(m: m)
+        library
       }
     }
     .foregroundStyle(m.theme.ink)
@@ -232,7 +238,7 @@ struct MoreButton: View {
       Image(systemName: "ellipsis.circle").font(.system(size: 15, weight: .medium))
         .foregroundStyle(m.theme.ink.opacity(0.85)).frame(width: 24, height: 28)
         .contentShape(Rectangle())
-    }.buttonStyle(Tactile()).help("Search, pins, collection and clipboard")
+    }.buttonStyle(Tactile()).help("Commands (⌘K), settings and tools")
       .accessibilityLabel("More tools")
   }
 }

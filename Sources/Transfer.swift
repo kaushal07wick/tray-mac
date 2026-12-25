@@ -91,7 +91,7 @@ struct History {
   static let key = "history.v1"
   static let limit = 200
 
-  private func owns(_ file: Original) -> Bool {
+  func owns(_ file: Original) -> Bool {
     let parent = file.url.deletingLastPathComponent()
     guard file.url.isFileURL, UUID(uuidString: parent.lastPathComponent) != nil,
       parent.deletingLastPathComponent().path == directory.path else { return false }

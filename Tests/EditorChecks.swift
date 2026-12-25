@@ -69,6 +69,52 @@ import UniformTypeIdentifiers
   while !edits.marks.isEmpty { edits.undo() }
   let full = try edits.save(to: history, format: .png, quality: 1, scale: 1)
   precondition(ImageEdits(full.file.url)?.original.width == 1200)
+  for format in ImageEdits.Format.allCases {
+    let bytes = try edits.encoded(format: format, quality: 0.92, scale: 1)
+    let target = bytes.count * 2 / 3
+    let capped = try edits.encoded(format: format, quality: 0.92, scale: 1, targetBytes: target)
+    precondition(capped.count <= target && NSBitmapImageRep(data: capped) != nil, format.rawValue)
+  }
+  do {
+    _ = try edits.encoded(format: .png, quality: 1, scale: 1, targetBytes: 1)
+    fatalError("Encoder ignored an impossible cap")
+  } catch CocoaError.fileWriteUnknown {}
+  let session = ImageSession(url, page: .convert)
+  session.edits = edits
+  session.limitKB = 0
+  for invalid in ["", "-1", "0", "abc", "999999999999999999999"] {
+    session.customKB = invalid
+    precondition(session.invalidLimit)
+  }
+  session.customKB = "10"
+  precondition(session.targetBytes == 10_000)
+  session.limitKB = 500
+  precondition(session.targetBytes == 500_000)
+  edits.redact([CGRect(x: 100, y: 70, width: 150, height: 90), CGRect(x: 200, y: 200, width: 30, height: 20)])
+  try edits.apply(.init(tool: .blur, start: CGPoint(x: 40, y: 10), end: CGPoint(x: 270, y: 200)))
+  let masked = NSBitmapImageRep(cgImage: try edits.analysisImage())
+  for (x, y) in [(130, 80), (210, 210)] {
+    let pixel = masked.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+    precondition(pixel.alphaComponent == 1 && pixel.redComponent == 0 && pixel.blueComponent == 0)
+  }
+  edits.undo()
+  edits.undo()
+  precondition(!edits.redacted && edits.marks.isEmpty)
+  canvas.clear(CGRect(x: 0, y: 0, width: 1200, height: 800))
+  edits.removeBackground(canvas.makeImage()!)
+  precondition(edits.cutoutApplied)
+  let transparent = NSBitmapImageRep(cgImage: try edits.analysisImage())
+  precondition(transparent.colorAt(x: 400, y: 300)?.alphaComponent == 0)
+  edits.undo()
+  precondition(!edits.cutoutApplied)
+  let renamed = try edits.save(to: history, format: .png, quality: 1, scale: 0.25, filename: "Sample page")
+  precondition(renamed.file.url.lastPathComponent == "Sample page.png")
+  history.discard(renamed.file)
+  precondition(ImageIntelligence.sensitive("Contact a@example.com"))
+  precondition(ImageIntelligence.sensitive("Phone 555-555-0100"))
+  precondition(ImageIntelligence.sensitive("API key or passcode"))
+  precondition(!ImageIntelligence.sensitive("Winter landscape"))
+  print("PASS target byte limits, custom size validation, opaque redaction, removable cutout and copy name")
   let original = try Data(contentsOf: url)
   precondition(original == untouched && Set(files).count == files.count)
   for file in files + [full.file] { history.discard(file) }

@@ -92,6 +92,10 @@ extension Controller {
     finder.target = self
     finder.state = quiet.allowed ? .on : .off
     finder.toolTip = "Close only a new Downloads window showing the AirDrop. Requires Finder access."
+    let privacy = root.addItem(withTitle: "Privacy Mode", action: #selector(togglePrivacy), keyEquivalent: "")
+    privacy.target = self
+    privacy.state = model.privateMode ? .on : .off
+    privacy.toolTip = "Hide Tray contents during screen sharing. Click the shield to resume."
     root.addItem(.separator())
     for (name, act) in [
       ("Open Inbox", #selector(inbox)), ("Check Folders Again", #selector(restart)),

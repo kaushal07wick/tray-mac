@@ -28,6 +28,8 @@ final class TrayPanel: NSPanel {
   lazy var updates = TrayUpdates(self)
   var preferences = UserDefaults.standard
   lazy var recentFiles = RecentFiles(defaults: preferences)
+  lazy var options = ToolPreferences(preferences)
+  var nameTask: Task<Void, Never>?
   lazy var clipboardHistory = ClipboardHistory(defaults: preferences)
   var hotKey: EventHotKeyRef?
   var hotKeyHandler: EventHandlerRef?
@@ -114,6 +116,7 @@ final class TrayPanel: NSPanel {
   func applicationDidFinishLaunching(_ notification: Notification) {
     preferences.register(defaults: ["cursorShortcut": true, "dropHaptic": true])
     model.shape = TrayShape.read(preferences)
+    model.privateMode = preferences.bool(forKey: "privateMode")
     model.theme = TrayTheme.read(preferences)
     model.autoCopy = preferences.bool(forKey: Self.autoCopyKey)
     model.host = self
@@ -232,7 +235,8 @@ final class TrayPanel: NSPanel {
     }
   }
   private func makeRoomForPreview() {
-    if model.mode == 2, model.tool == nil, model.imageSession == nil, model.popup == nil, !model.choosing, !GrabView.dragging {
+    if model.mode == 2, model.work == nil, model.fileSelection == nil, model.tool == nil,
+      model.imageSession == nil, model.popup == nil, !model.choosing, !GrabView.dragging {
       model.fold(collapseStack: true)
     }
     if !trayHidden && welcome == nil { tray?.orderFrontRegardless() }
@@ -253,6 +257,7 @@ final class TrayPanel: NSPanel {
   func arrived(_ items: [Incoming], phone: Bool, manual: Bool = false) {
     makeRoomForPreview()
     model.receive(items, phone: phone, manual: manual)
+    if !phone, !manual, !model.privateMode { suggestNames(items) }
     if !items.isEmpty, !trayHidden { arrivalFeedback() }
     track()
   }
@@ -263,6 +268,7 @@ final class TrayPanel: NSPanel {
     setCursorShortcut(false)
     model.clearUndo()
     welcome?.cancel()
+    nameTask?.cancel()
     finderCheck?.cancel()
     quiet.stop()
     intake?.stop()
@@ -312,6 +318,50 @@ final class TrayPanel: NSPanel {
           guard event.window === self.tray, !GrabView.dragging, !self.menuOpen else { return event }
           let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
           if self.model.mode == 2 {
+            let m = self.model
+            let escape = event.keyCode == 53 && flags.isEmpty
+            let space = event.keyCode == 49 && flags.isEmpty
+            if flags == .command && event.charactersIgnoringModifiers == "k" {
+              if case .commands = m.work { self.closeWork() }
+              else if m.imageSession?.saving != true { self.openWork(.commands(self.actionItems)) }
+              return nil
+            }
+            if case .commands = m.work, flags.isEmpty, event.keyCode == 125 || event.keyCode == 126 {
+              self.options.cursor += event.keyCode == 125 ? 1 : -1
+              return nil
+            }
+            // An accessory doesn't have an Edit menu to route field-editor shortcuts.
+            if let editor = self.tray.firstResponder as? NSTextView, !escape {
+              guard flags == .command else { return event }
+              switch event.charactersIgnoringModifiers {
+              case "a": editor.selectAll(nil)
+              case "c": editor.copy(nil)
+              case "x": editor.cut(nil)
+              case "v": editor.pasteAsPlainText(nil)
+              case "z": editor.undoManager?.undo()
+              default: return event
+              }
+              return nil
+            }
+            if let work = m.work {
+              if flags == .command && event.charactersIgnoringModifiers == "z" && !event.isARepeat {
+                m.undoRemoval()
+                return nil
+              }
+              if escape { self.closeWork(); return nil }
+              if case .preview = work, space { self.closeWork(); return nil }
+              if space, let url = m.focusedFile { self.preview(url); return nil }
+              return event
+            }
+            if space && !event.isARepeat {
+              if m.imageSession?.editing == false { m.imageSession = nil }
+              else if m.imageSession == nil, let url = self.actionItems.first { self.preview(url) }
+              return nil
+            }
+            if escape && m.fileSelection != nil && m.imageSession == nil {
+              m.fileSelection = nil
+              return nil
+            }
             if let session = self.model.imageSession {
               if session.saving { return nil }
               if event.keyCode == 53 && flags.isEmpty { self.model.imageSession = nil }
@@ -329,21 +379,7 @@ final class TrayPanel: NSPanel {
               self.openTool(.search)
               return nil
             }
-            if self.model.tool == .search {
-              // This accessory has no Edit menu to route field-editor shortcuts.
-              if flags == .command, let editor = self.tray.firstResponder as? NSTextView {
-                switch event.charactersIgnoringModifiers {
-                case "a": editor.selectAll(nil)
-                case "c": editor.copy(nil)
-                case "x": editor.cut(nil)
-                case "v": editor.pasteAsPlainText(nil)
-                case "z": editor.undoManager?.undo()
-                default: return event
-                }
-                return nil
-              }
-              return event
-            }
+            if self.model.tool == .search { return event }
             if flags == .command && event.charactersIgnoringModifiers == "z" {
               if !event.isARepeat { self.model.undoRemoval() }
               return nil
@@ -383,7 +419,8 @@ final class TrayPanel: NSPanel {
 
   private func dismissUnlessCollecting() {
     if model.popup != nil { model.popup = nil }
-    if model.tool != .collection && model.imageSession?.editing != true { collapseExpandedView() }
+    if model.tool != .collection && model.work?.holdsFocus != true && model.fileSelection == nil
+        && model.imageSession?.editing != true { collapseExpandedView() }
   }
 
   @discardableResult
@@ -448,7 +485,10 @@ final class TrayPanel: NSPanel {
     item?.menu = trayMenu()
   }
   @objc func inbox() {
+    guard !model.privateMode else { return }
     if trayHidden { toggleTrayVisibility() }
+    model.work = nil
+    model.fileSelection = nil
     model.show()
     tray.orderFrontRegardless()
   }
@@ -461,7 +501,7 @@ final class TrayPanel: NSPanel {
   }
   private var positionKey: String { model.shape == .edge ? "edgeTabPosition" : "trayPosition" }
   func openAtCursor(at point: CGPoint = NSEvent.mouseLocation) {
-    guard started, !showingPage, !menuOpen, !GrabView.dragging else { return }
+    guard started, !showingPage, !menuOpen, !model.privateMode, !GrabView.dragging else { return }
     if previousScreen != nil { model.fold(collapseStack: true); return }
     if trayHidden { toggleTrayVisibility() }
     previousScreen = screen
@@ -483,6 +523,22 @@ final class TrayPanel: NSPanel {
   func saveTrayPosition() {
     guard previousScreen == nil else { return }
     let frame = screen.frame
+    if options.snapping {
+      var origin = tray.frame.origin
+      let limits = screen.visibleFrame
+      let right = (model.shape == .edge ? limits.maxX : frame.maxX) - size.width
+      let bottom = frame.minY + DockLayout.cornerInset - DockLayout.bottom
+      if abs(origin.x - right) < 20 { origin.x = right }
+      if abs(origin.x - limits.minX) < 20 { origin.x = limits.minX }
+      if abs(origin.y - bottom) < 20 { origin.y = bottom }
+      if abs(origin.y - (limits.maxY - 360)) < 20 { origin.y = limits.maxY - 360 }
+      if origin != tray.frame.origin {
+        placeTray(at: origin)
+        if preferences.bool(forKey: "dropHaptic") {
+          NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
+      }
+    }
     preferences.set(screen.cgDirectDisplayID, forKey: "trayDisplayID")
     preferences.set([frame.maxX - tray.frame.maxX, tray.frame.minY - frame.minY],
                     forKey: positionKey)
@@ -526,7 +582,8 @@ final class TrayPanel: NSPanel {
     let mouse = NSEvent.mouseLocation
     let p = tray.convertPoint(fromScreen: mouse)
     let point = CGPoint(x: p.x, y: size.height - p.y)
-    if NSEvent.pressedMouseButtons == 0, !GrabView.dragging, model.popup == nil {
+    if !model.privateMode, model.smartDrop == nil, NSEvent.pressedMouseButtons == 0,
+      !GrabView.dragging, model.popup == nil {
       trackOverview(at: point)
     } else {
       overviewDeadline = nil

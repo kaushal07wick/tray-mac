@@ -261,6 +261,16 @@ struct ClipboardView: View {
       .help("Copy again or drag into an app")
       .accessibilityHint("Copy to the clipboard")
       .onDrag { entry.dragProvider() }
+      if entry.thumbnail == nil, let text = String(data: entry.data, encoding: .utf8) {
+        let saved = m.snippets.contains(text)
+        Button {
+          m.saveSnippet(text)
+        } label: {
+          Image(systemName: saved ? "bookmark.fill" : "bookmark")
+            .foregroundStyle(m.theme.accent).frame(width: 24, height: 30)
+        }.disabled(saved).help("Save as a snippet on this Mac")
+          .accessibilityLabel(saved ? "Saved snippet" : "Save as a snippet on this Mac")
+      }
       Button { history.remove(entry) } label: {
         Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
           .foregroundStyle(m.theme.ink.opacity(active ? 0.9 : 0.6))

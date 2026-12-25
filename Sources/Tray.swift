@@ -246,6 +246,11 @@ private struct SelectionBar: View {
       }
       Spacer(minLength: 0)
       if count > 0 {
+        if m.mode == 2 {
+          Button { m.host?.openWork(.commands(m.chosen.map { $0.file.url })) } label: {
+            Image(systemName: "bolt.fill").foregroundStyle(m.theme.accent).frame(width: 25, height: 28)
+          }.help("Actions for selection").accessibilityLabel("Actions for selection").buttonStyle(Tactile())
+        }
         Button {
           m.copy(m.chosen)
         } label: {
@@ -268,6 +273,8 @@ struct Gallery: View {
   func tab(_ source: InboxTab) -> some View {
     Button {
       withAnimation(m.small) {
+        m.fileSelection = nil
+        m.focusedFile = nil
         m.filter = source
         m.hot = nil
       }
@@ -322,7 +329,9 @@ struct Gallery: View {
         Spacer(minLength: 0)
         Button {
           withAnimation(m.small) {
-            if m.choosing {
+            if m.filter == .files {
+              m.fileSelection = m.fileSelection == nil ? [] : nil
+            } else if m.choosing {
               m.cancelSelection()
             } else {
               m.choosing = true
@@ -330,21 +339,22 @@ struct Gallery: View {
             }
           }
         } label: {
-          Text(m.choosing ? "Done" : "Select").font(.system(size: 13, weight: .medium))
+          Text(m.choosing || m.fileSelection != nil ? "Done" : "Select").font(.system(size: 13, weight: .medium))
             .foregroundStyle(m.choosing ? m.theme.accent : m.theme.ink.opacity(0.88))
             .padding(.horizontal, 5).frame(height: 29)
         }.buttonStyle(Tactile())
-          .opacity(m.filter == .files ? 0 : 1).disabled(m.filter == .files).accessibilityHidden(m.filter == .files)
         MoreButton(m: m)
       }.padding(.horizontal, 12).frame(height: 56)
+      if let host = m.host { ActionToolbar(m: m, options: host.options, host: host) }
       let all = m.lines
       let rows = all.dropFirst(m.headerShot == nil || all.count == 1 ? 0 : 1)
       let recentID = all.prefix(2).allSatisfy { !$0.phone } ? all.prefix(2).last?.id : nil
       if m.filter == .files, let files = m.host?.recentFiles {
         RecentList(files: files, m: m)
       } else if rows.isEmpty {
-        Text("Drop images here").font(.system(size: 14)).foregroundStyle(.secondary).frame(
-          maxWidth: .infinity, maxHeight: .infinity)
+        TrayEmptyState(m: m, icon: m.filter == .airDrop ? "airplayaudio" : "photo.on.rectangle",
+          title: m.filter == .airDrop ? "Ready for AirDrop" : "Your screenshots land here",
+          detail: m.filter == .airDrop ? "Images you receive appear together." : "Press ⌘⇧4 or drag in an image.")
       } else {
         ScrollViewReader { reader in
           ScrollView(.vertical) {
@@ -393,7 +403,10 @@ struct Gallery: View {
           .frame(width: m.inboxFrame.width, height: m.headerHeight)
       }
       Group {
-        if let image = m.imageSession {
+        if let page = m.work, let host = m.host {
+          WorkView(m: m, host: host, page: page)
+            .transition(m.reduced ? .opacity : .opacity.combined(with: .offset(x: 8)))
+        } else if let image = m.imageSession {
           ImageEditor(m: m, session: image).id(ObjectIdentifier(image))
         } else if let tool = m.tool, let host = m.host {
           TrayToolsView(m: m, files: host.recentFiles, host: host, tool: tool)
@@ -787,7 +800,13 @@ private struct DockControl: View {
   }
 
   @ViewBuilder private var handle: some View {
-    if edge {
+    if m.privateMode {
+      ZStack {
+        if edge { EdgeBackground(theme: m.theme) }
+        else { ThemePanel(theme: m.theme, compact: true).frame(width: 54, height: 42) }
+        Image(systemName: "lock.shield.fill").font(.system(size: 20)).foregroundStyle(m.theme.ink)
+      }.frame(width: m.closedFrame.width, height: m.closedFrame.height).contentShape(Rectangle())
+    } else if edge {
       EdgeBackground(theme: m.theme)
         .overlay {
           VStack(spacing: 3) {
@@ -825,7 +844,8 @@ private struct DockControl: View {
 
   var body: some View {
     Button {
-      if open { m.fold() } else { m.show() }
+      if m.privateMode { m.host?.togglePrivacy() }
+      else if open { m.fold() } else { m.show() }
     } label: {
       handle.foregroundStyle(ink).brightness(hovered ? 0.04 : 0)
     }
@@ -835,10 +855,10 @@ private struct DockControl: View {
         .onChanged { m.host?.dragTray(by: $0.translation) }
         .onEnded { _ in m.host?.saveTrayPosition() }
     )
-    .accessibilityLabel(open ? "Collapse" : "Open Inbox")
+    .accessibilityLabel(m.privateMode ? "End Privacy Mode" : open ? "Collapse" : "Open Inbox")
     .accessibilityHint(edge ? "Drag up or down to move Tray." : "Drag the bottom to move Tray.")
     .overlay(alignment: .top) {
-      if !edge, !open, !m.unfolded, let shot = m.groups.first?.shots.first {
+      if !m.privateMode, !edge, !open, !m.unfolded, let shot = m.groups.first?.shots.first {
         Grab(shots: [shot], actions: { m.host?.itemMenu(shot.file.url, shot: shot) },
           showHand: true, drop: { m.dropped([shot], $0) }) { m.show() }
           .frame(width: 48, height: 26)
@@ -856,7 +876,9 @@ struct TraySurface: View {
   @ObservedObject var m: Model
 
   var body: some View {
-    if let update = m.update {
+    if m.privateMode && m.welcome == nil && m.update == nil {
+      DockControl(m: m).frame(width: size.width, height: m.canvasHeight, alignment: .bottomTrailing)
+    } else if let update = m.update {
       UpdateView(updates: update, theme: m.theme)
     } else if let tour = m.welcome {
       WelcomeView(tour: tour, setup: { m.host?.setUpFolders() }, later: { m.host?.finishWelcome() },
@@ -878,8 +900,8 @@ struct Tray: View {
   }
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
-      RecentLayer(m: m).padding(.trailing, DockLayout.cornerInset)
-      if let items = m.overview {
+      RecentLayer(m: m).padding(.trailing, DockLayout.cornerInset).opacity(m.smartDrop == nil ? 1 : 0)
+      if let items = m.overview, m.smartDrop == nil {
         TrayOverview(m: m, items: items)
           .transition(m.reduced ? .opacity : .scale(scale: 0.93, anchor: .bottomTrailing)
             .combined(with: .offset(y: 6)).combined(with: .opacity))
@@ -909,6 +931,12 @@ struct Tray: View {
           .transition(.opacity)
       }
       DockControl(m: m)
+      if let drop = m.smartDrop {
+        DropTargets(drop: drop, theme: m.theme)
+          .padding(.trailing, size.width - drop.frame.maxX)
+          .padding(.bottom, size.height - drop.frame.maxY)
+          .transition(m.reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.88, anchor: .bottomTrailing)))
+      }
     }.frame(
       width: size.width, height: m.canvasHeight, alignment: .bottomTrailing
     )
