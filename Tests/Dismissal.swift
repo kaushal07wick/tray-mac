@@ -73,6 +73,32 @@ private final class ClickTarget: NSPanel {
   precondition(tray.frame == tab)
   picker.performActionForItem(at: 0)
   precondition(tray.frame == moved)
+  let visible = c.screen.visibleFrame
+  let point = CGPoint(x: visible.midX, y: visible.midY)
+  c.started = true
+  c.openAtCursor(at: point)
+  precondition(m.mode == 2 && tray.frame != moved)
+  precondition(visible.contains(tray.convertToScreen(CGRect(x: m.inboxFrame.minX, y: DockLayout.bottom,
+    width: m.inboxFrame.width, height: m.panelHeight))))
+  func command(_ character: String) {
+    NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: tray.windowNumber,
+      context: nil, characters: character, charactersIgnoringModifiers: character,
+      isARepeat: false, keyCode: character == "f" ? 3 : 6)!)
+  }
+  command("f")
+  precondition(m.tool == .search)
+  escape()
+  precondition(m.tool == nil && m.mode == 2)
+  m.collect([mac.file.url])
+  m.removeCollected(m.collection)
+  command("z")
+  precondition(m.collection == [mac.file.url])
+  m.collection = []
+  c.openAtCursor(at: point)
+  c.started = false
+  precondition(m.mode == 0 && tray.frame == moved)
+  print("PASS cursor shortcut placement, ⌘F, Escape, ⌘Z and saved position restoration")
   m.room = room
   tray.setFrame(original, display: true)
   tray.alphaValue = 1

@@ -4,10 +4,12 @@ import Foundation
 @MainActor final class RecentFiles: ObservableObject {
   static let key = "recentFiles.v1"
   @Published private(set) var urls = [URL]()
+  @Published private(set) var pinned = Set<URL>()
   private let defaults: UserDefaults
   private typealias Entry = (url: URL, bookmark: Data, added: Date)
   private var entries: [Entry] = []
   private static let datesKey = key + ".added"
+  private static let pinsKey = key + ".pins"
   private static let support = URL.applicationSupportDirectory
     .appending(path: "local.zach.ScreenshotTray").resolvingSymlinksInPath().path
   private static let unfinished = [
@@ -19,7 +21,7 @@ import Foundation
     if defaults.object(forKey: Self.key) != nil { add([]) }
   }
 
-  private static func accepted(_ url: URL) -> URL? {
+  static func accepted(_ url: URL) -> URL? {
     guard url.isFileURL, ["", "localhost"].contains(url.host ?? ""),
       !unfinished.contains(url.pathExtension.lowercased()),
       let values = try? url.resourceValues(forKeys: [
@@ -50,6 +52,8 @@ import Foundation
     var seen = Set<String>()
     if incoming.isEmpty {
       let dates = defaults.array(forKey: Self.datesKey) as? [Date] ?? []
+      let pins = Set(defaults.array(forKey: Self.pinsKey) as? [Int] ?? [])
+      var restored = Set<URL>()
       let saved = defaults.array(forKey: Self.key) as? [Data] ?? []
       for (index, data) in saved.enumerated() {
         var stale = false
@@ -58,8 +62,9 @@ import Foundation
           let url = Self.accepted(target), seen.insert(url.path).inserted else { continue }
         let renewed = stale ? try? url.bookmarkData(options: .withoutImplicitSecurityScope) : nil
         next.append((url, renewed ?? data, dates.count == saved.count ? dates[index] : modified(url)))
-        if next.count == 200 { break }
+        if pins.contains(index) { restored.insert(url) }
       }
+      pinned = restored
     } else {
       for candidate in incoming {
         guard let url = Self.accepted(candidate), seen.insert(url.path).inserted,
@@ -68,22 +73,46 @@ import Foundation
         if next.count == 200 { break }
       }
       guard !next.isEmpty else { return nil }
-      next += entries.filter { seen.insert($0.url.path).inserted }.prefix(200 - next.count)
+      next += entries.filter { seen.insert($0.url.path).inserted }
     }
     entries = next
     save()
     return next.first?.url
   }
 
-  func remove(_ url: URL) {
-    let path = url.resolvingSymlinksInPath().path
-    entries.removeAll { $0.url.path == path }
+  func togglePin(_ url: URL) {
+    guard urls.contains(url) else { return }
+    if !pinned.insert(url).inserted { pinned.remove(url) }
     save()
   }
 
+  @discardableResult func remove(_ url: URL) -> (() -> Bool)? {
+    let path = url.resolvingSymlinksInPath().path
+    guard let index = entries.firstIndex(where: { $0.url.path == path }) else { return nil }
+    let entry = entries.remove(at: index)
+    let wasPinned = pinned.remove(entry.url) != nil
+    save()
+    return { [weak self] in
+      var stale = false
+      guard let self, let target = try? URL(resolvingBookmarkData: entry.bookmark,
+        options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
+        let current = Self.accepted(target) else { return false }
+      if wasPinned { self.pinned.insert(current) }
+      if !self.urls.contains(current) {
+        self.entries.insert((current, entry.bookmark, entry.added), at: min(index, self.entries.count))
+      }
+      self.save()
+      return true
+    }
+  }
+
   private func save() {
+    if entries.count > 200 {
+      entries = Array(entries.prefix(200)) + entries.dropFirst(200).filter { pinned.contains($0.url) }
+    }
     urls = entries.map(\.url)
     defaults.set(entries.map(\.bookmark), forKey: Self.key)
     defaults.set(entries.map(\.added), forKey: Self.datesKey)
+    defaults.set(urls.indices.filter { pinned.contains(urls[$0]) }, forKey: Self.pinsKey)
   }
 }

@@ -85,6 +85,7 @@ struct Actions: View {
       .overlay {
         Grab(
           shots: items,
+          actions: { m.host?.itemMenu(items[0].file.url, shot: items[0]) },
           press: { down in
             withAnimation(.easeOut(duration: 0.095)) { m.pressed = down ? id : nil }
           }, drop: { m.dropped(items, $0) },
@@ -94,7 +95,7 @@ struct Actions: View {
       }.frame(width: width, height: height)
       .offset(y: stackControls ? max(0, edge + diameter + 4 + actionHeight / 2 - height / 2) : 0)
       Button {
-        if let sticky { m.tuckAway(sticky) } else { m.dismiss(items) }
+        if let sticky { m.tuckAway(sticky) } else { m.dismiss(items, undoable: true) }
       } label: {
         Image(systemName: "xmark").font(.system(size: narrow ? 9 : 10.5, weight: .bold))
           .foregroundStyle(.black.opacity(0.84)).frame(width: diameter, height: diameter)
@@ -170,7 +171,8 @@ private struct SelectionDot: View {
         mark.opacity(m.hot == shot.id ? 1 : 0)
           .frame(width: 32, height: 32).contentShape(Rectangle())
           .overlay {
-            Grab(shots: [shot], drop: { m.dropped([shot], $0) }) { m.select(shot) }
+            Grab(shots: [shot], actions: { m.host?.itemMenu(shot.file.url, shot: shot) },
+                 drop: { m.dropped([shot], $0) }) { m.select(shot) }
               .accessibilityLabel("Select screenshot").help("Select screenshot")
           }
       }
@@ -196,7 +198,8 @@ struct Thumb: View {
         image: shot.preview, w: w, h: h, radius: shot.phone ? min(10, h * 0.056) : 9, active: active,
         floating: sticky != nil, selected: m.highlighted(shot))
       let payload = selected ? m.chosen : items
-      Grab(shots: payload, showHand: sticky != nil, drop: { m.dropped(payload, $0) },
+      Grab(shots: payload, actions: { m.host?.itemMenu(shot.file.url, shot: shot) },
+        showHand: sticky != nil, drop: { m.dropped(payload, $0) },
         modifiedClick: sticky == nil ? { m.select(shot, extending: $0) } : nil
       ) {
         if sticky == nil { m.pick(shot) } else { m.host?.show(shot) }
@@ -204,6 +207,11 @@ struct Thumb: View {
         sticky == nil ? (shot.phone ? "iPhone screenshot" : "Mac screenshot") : "Drag or preview latest screenshot")
       if active && !filmstrip { Actions(m: m, items: items, width: w, height: h, sticky: sticky) }
       if sticky == nil { SelectionDot(m: m, shot: shot, w: w, h: h) }
+      if m.pinned.contains(shot.stored.url) && !active && !m.choosing {
+        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(.white)
+          .frame(width: 20, height: 20).background(.black.opacity(0.65), in: Circle())
+          .padding(5).frame(width: w, height: h, alignment: .topLeading).allowsHitTesting(false)
+      }
     }.frame(width: w, height: h).contentShape(Rectangle())
       .onHover { inside in
         withAnimation(m.small) {
@@ -311,7 +319,7 @@ struct Gallery: View {
           ForEach(InboxTab.allCases, id: \.self) { tab($0) }
         }.padding(2)
           .background(.black.opacity(m.theme.dark ? 0.22 : 0.055), in: Capsule())
-        Spacer()
+        Spacer(minLength: 0)
         Button {
           withAnimation(m.small) {
             if m.choosing {
@@ -327,7 +335,8 @@ struct Gallery: View {
             .padding(.horizontal, 5).frame(height: 29)
         }.buttonStyle(Tactile())
           .opacity(m.filter == .files ? 0 : 1).disabled(m.filter == .files).accessibilityHidden(m.filter == .files)
-      }.padding(.horizontal, 15).frame(height: 56)
+        MoreButton(m: m)
+      }.padding(.horizontal, 12).frame(height: 56)
       let all = m.lines
       let rows = all.dropFirst(m.headerShot == nil || all.count == 1 ? 0 : 1)
       let recentID = all.prefix(2).allSatisfy { !$0.phone } ? all.prefix(2).last?.id : nil
@@ -383,7 +392,11 @@ struct Gallery: View {
           .position(x: rect.midX - m.inboxFrame.minX, y: rect.midY - m.inboxFrame.minY)
           .frame(width: m.inboxFrame.width, height: m.headerHeight)
       }
-      contents.padding(.bottom, m.footerHeight)
+      Group {
+        if let tool = m.tool, let host = m.host {
+          TrayToolsView(m: m, files: host.recentFiles, host: host, tool: tool)
+        } else { contents }
+      }.padding(.bottom, m.footerHeight)
         .background { ThemePanel(theme: m.theme) }
         .overlay {
           if m.acceptingDrop {
@@ -482,7 +495,8 @@ private struct Deck: View, Animatable {
         floating: true, selected: individual && m.highlighted(s)
       )
       .opacity(reveal)
-      Grab(shots: group, showHand: !open, drop: { m.dropped(group, $0) },
+      Grab(shots: group, actions: { m.host?.itemMenu(s.file.url, shot: s) },
+        showHand: !open, drop: { m.dropped(group, $0) },
         modifiedClick: individual ? { m.select(s, extending: $0) } : nil
       ) {
         if open { m.pick(s) } else { m.toggleSpread() }
@@ -503,7 +517,7 @@ private struct Deck: View, Animatable {
             .frame(width: min(w, 80), height: 44)
             .shadow(color: .black.opacity(0.18), radius: 3, y: 1).allowsHitTesting(false)
             .overlay {
-              Grab(shots: [s], drop: { m.dropped([s], $0) },
+              Grab(shots: [s], actions: { m.host?.itemMenu(s.file.url, shot: s) }, drop: { m.dropped([s], $0) },
                 modifiedClick: { m.select(s, extending: $0) }
               ) { m.copy([s]) }.accessibilityLabel(
                 "Copy one")
@@ -763,6 +777,11 @@ private struct DockControl: View {
           .zIndex(Double(-index))
       }
     }.frame(width: 44, height: 30).accessibilityHidden(true)
+    .phaseAnimator([false, true], trigger: m.arrivalPulse) { content, lifted in
+      content.scaleEffect(lifted && !m.reduced && !open ? 1.12 : 1, anchor: .bottom)
+    } animation: { lifted in
+      lifted ? .easeOut(duration: 0.11) : .spring(duration: 0.28, bounce: 0.12)
+    }
   }
 
   @ViewBuilder private var handle: some View {

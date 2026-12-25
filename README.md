@@ -12,7 +12,7 @@ Requires an Apple silicon Mac running macOS 26 or later.
 2. Copy the line below, paste it into Terminal, and press **Return**.
 
    ```sh
-   git clone https://github.com/zachpogrob/tray-mac.git && cd tray-mac && bash build.sh install
+   git clone https://github.com/kaushal07wick/tray-mac.git && cd tray-mac && bash build.sh install
    ```
 
    If your Mac asks to install Apple's **Command Line Tools**, finish installing them, then run the same line again.
@@ -32,12 +32,10 @@ The command downloads the source, builds Tray on your Mac, and installs it in `~
 
 ## Update Tray
 
-Click the stacked rectangles in the menu bar and choose **Check for Updates…**. If a release is available, click **Update & Relaunch**. Tray checks GitHub only when you ask. It verifies the signed release and builds it on your Mac using Xcode or Command Line Tools.
-
-**Missing that menu item?** Leave Tray running. Open Terminal, paste this line and press **Return**.
+To keep this fork’s features, update an installed copy from this repository. The menu bar’s **Check for Updates…** checks the original project's releases, which may lack these features. For a development copy, see [Development](#development).
 
 ```sh
-d=$(mktemp -d) && git clone --depth 1 https://github.com/zachpogrob/tray-mac.git "$d" && bash "$d/build.sh" update
+d=$(mktemp -d) && git clone --depth 1 https://github.com/kaushal07wick/tray-mac.git "$d" && bash "$d/build.sh" update
 ```
 
 The command builds the new version, closes Tray, backs up the old app and reopens Tray with your settings. You can delete the original source folder. If macOS asks for folder access again, allow the folders you want Tray to watch.
@@ -67,11 +65,27 @@ Drag the six dots beside the screenshot count to take the whole row, or click th
 
 The automatic tour uses sample images and leaves your clipboard alone. Click or press Escape to skip it. The menu bar shows the current shape, theme and preview timeout. **Theme** offers Default, Glacier, Midnight, Sunset, Sage and Espresso. **Hide Preview After** changes the timeout.
 
+## Tools and shortcuts
+
+Press **⌃⌥Space** to open the Inbox near the pointer. Press it again to return Tray to its saved position. The menu bar’s **Shortcuts & Feedback** lets you toggle the shortcut, drop haptics and arrival sound. The shortcut and haptics start on, sound starts off.
+
+Open **…** in the Inbox or **Tools** in the menu bar.
+
+- **Search** or **⌘F** finds names and then looks for text in images on your Mac. Recognized text stays in memory. Small or low-contrast text can be missed.
+- **Pinned** shows screenshots, files and folders you’ve right-clicked and pinned. Pins survive restarts and stay past the usual history limit.
+- **Collection** stays open while you switch apps. Drop items into it, hold **Option** while dropping onto Tray, or right-click an item and choose **Add to Collection**. Drag **Drag all** into another app or click it to copy the group. Clearing the collection or quitting Tray releases its references. Local files must stay available at their original paths. Images supplied as data are also saved to the Inbox.
+- **Clipboard** lets you opt in to a history of copied text, links and images. Click an entry to copy it again or drag it directly.
+- **Undo Removal** or **⌘Z** in the Inbox restores your last removal from Screenshots, AirDrop, Files or Collection. The next removal or quitting Tray clears this undo.
+
+Right-click an image for **Quick Markup…** to crop, draw arrows, highlight or blur an area. Blur can leave details visible. Use **Compress or Convert…** to resize or export as PNG, JPEG or WebP when available. JPEG and WebP have a quality control. **Save Copy to Tray** leaves the original intact. For animated images, only the first frame is edited.
+
 ## Files and privacy
 
-Tray watches the top level of the screenshot folder and Downloads while running. Files starts with up to 30 recent items per folder and keeps up to 200 local bookmarks. Bookmarks can follow moves on the same disk. Deleting a file can invalidate its link. Folders, recordings and archives stay in their original locations.
+Tray watches the top level of the screenshot folder and Downloads while running. Files starts with up to 30 recent items per folder and keeps up to 200 recent bookmarks plus older pins. Bookmarks can follow moves on the same disk. Deleting a file can invalidate its link, even if pinned. Folders, recordings and archives stay in their original locations.
 
-The image Inbox keeps full-resolution copies of screenshots, AirDropped images and imported images in `~/Library/Application Support/local.zach.ScreenshotTray/History` so you can move or delete the originals. The target is 200 images. Tray keeps batches together, including the newest batch even if it exceeds 200. Copy and drag use the original when unchanged and the saved copy otherwise. Dismissing a floating preview keeps the image in the Inbox. Removing it from the Inbox or aging out of history deletes Tray’s copy.
+The image Inbox keeps full-resolution copies of screenshots, AirDropped images and imported images in `~/Library/Application Support/local.zach.ScreenshotTray/History` so you can move or delete the originals. The target is 200 images. Tray keeps batches together, including the newest batch even if it exceeds 200. Pinned and collected images can stay longer. Copy and drag use the original when unchanged and the saved copy otherwise. Dismissing a floating preview keeps the image in the Inbox. Tray deletes its copy when an image ages out or a removal can no longer be undone.
+
+Clipboard history starts off. When enabled it keeps up to 50 items and 48 MiB of copied data in memory. It skips images over 16 MiB, text and links over 256 KiB, and copies with common privacy markers. Unmarked sensitive text, including passwords, can still appear. Clear the list, disable history or quit to erase it.
 
 Tray only fetches a remote image when you drop or paste it. Requests use a temporary session without browser cookies or saved login credentials.
 
@@ -80,7 +94,8 @@ AirDrop detection uses transfer metadata and common iPhone filenames in Download
 ## Development
 
 - `bash build.sh` builds a locally signed app in `.build/Tray.app` without installing or launching it.
-- `bash build.sh test` checks file intake, selection, dragging and copying using temporary files and private pasteboards.
+- For WebP export, run `brew install webp` before building. The build links WebP statically when the archives and license are available under `/opt/homebrew/opt/webp`. PNG and JPEG use macOS image codecs.
+- `bash build.sh test` checks file intake, selection, dragging, copying, search, pins, editing, export, collection, undo and clipboard history using temporary files and private pasteboards.
 - `bash Tests/upgrade.sh` tests the one-time upgrade and recovery using a disposable app.
 - `bash Tests/updates.sh` checks update verification, rollback and relaunch with a temporary app and a disposable signing key.
 - `bash Tests/welcome.sh` runs the welcome and permission scenarios in a separate test app. Use a test Mac with a logged-in desktop. The tests show windows, use temporary folders and simulate Finder permission responses.

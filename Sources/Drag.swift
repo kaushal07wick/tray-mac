@@ -10,6 +10,9 @@ final class GrabView: NSView, NSDraggingSource {
   var press: ((Bool) -> Void)?
   var shots: [Shot] = []
   var fileURL: URL?
+  var files = [URL]()
+  var actions: (() -> NSMenu?)?
+  override func menu(for event: NSEvent) -> NSMenu? { actions?() ?? super.menu(for: event) }
   var didDrop: ((NSDragOperation) -> Void)?
   var inFlight: ((NSDragOperation) -> Void)?
   func draggingSession(
@@ -55,8 +58,8 @@ final class GrabView: NSView, NSDraggingSource {
       return
     }
     start = nil
-    let anchor = convert(shots.count > 1 ? e.locationInWindow : p, from: nil)
-    let group = Self.dragItems(shots, bounds: bounds, anchor: anchor, fileURL: fileURL)
+    let anchor = convert(shots.count + files.count > 1 ? e.locationInWindow : p, from: nil)
+    let group = Self.dragItems(shots, bounds: bounds, anchor: anchor, fileURL: fileURL, files: files)
     guard !group.isEmpty else {
       press?(false)
       NSSound.beep()
@@ -73,17 +76,22 @@ final class GrabView: NSView, NSDraggingSource {
     session.draggingFormation = group.count > 1 ? .none : .pile
   }
   static func dragItems(
-    _ shots: [Shot], bounds: CGRect, anchor: CGPoint? = nil, fileURL: URL? = nil
+    _ shots: [Shot], bounds: CGRect, anchor: CGPoint? = nil, fileURL: URL? = nil, files: [URL] = []
   ) -> [NSDraggingItem] {
     // Even a tiny grip lifts the same legible preview, centered under the pointer.
     let center = anchor ?? CGPoint(x: bounds.midX, y: bounds.midY)
-    if let fileURL {
-      guard fileURL.isFileURL, FileManager.default.isReadableFile(atPath: fileURL.path) else { return [] }
-      let item = NSDraggingItem(pasteboardWriter: fileURL as NSURL)
-      item.setDraggingFrame(
-        CGRect(x: center.x - 24, y: center.y - 24, width: 48, height: 48),
-        contents: NSWorkspace.shared.icon(forFile: fileURL.path))
-      return [item]
+    let urls = fileURL.map { [$0] } ?? files
+    if !urls.isEmpty {
+      guard urls.allSatisfy({ $0.isFileURL && FileManager.default.isReadableFile(atPath: $0.path) })
+      else { return [] }
+      return urls.enumerated().map { index, url in
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        let offset = CGFloat(min(index, 3)) * 6
+        item.setDraggingFrame(
+          CGRect(x: center.x - 24 + offset, y: center.y - 24 + offset, width: 48, height: 48),
+          contents: NSWorkspace.shared.icon(forFile: url.path))
+        return item
+      }
     }
     guard shots.allSatisfy({ $0.file.current }) else { return [] }
     let inset: CGFloat = shots.count > 1 ? 6 : 0
@@ -129,6 +137,8 @@ final class GrabView: NSView, NSDraggingSource {
 struct Grab: NSViewRepresentable {
   let shots: [Shot]
   var fileURL: URL? = nil
+  var files: [URL] = []
+  var actions: (() -> NSMenu?)? = nil
   var showHand = false
   var press: ((Bool) -> Void)? = nil
   var drop: ((NSDragOperation) -> Void)? = nil
@@ -146,6 +156,8 @@ struct Grab: NSViewRepresentable {
     view.modifiedClick = modifiedClick
     view.shots = shots
     view.fileURL = fileURL
+    view.files = files
+    view.actions = actions
     view.press = press
     view.didDrop = drop
   }

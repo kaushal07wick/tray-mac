@@ -23,11 +23,58 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
 @MainActor final class Model: ObservableObject {
 
   @Published var demonstratingDrag = false
+  @Published var arrivalPulse = 0
   @Published var acceptingDrop = false
   @Published var overview: Overview?
   @Published var shape: TrayShape = .pocket
   @Published var theme: TrayTheme = .standard
-  var history: History?
+  @Published var tool: TrayTool?
+  @Published var collection = [URL]()
+  @Published var pinned = Set<URL>() {
+    didSet { history?.defaults.set(pinned.map(\.path), forKey: "pinnedShots") }
+  }
+  var history: History? {
+    didSet {
+      let paths = history?.defaults.stringArray(forKey: "pinnedShots") ?? []
+      pinned = Set(paths.map { URL(fileURLWithPath: $0) })
+    }
+  }
+  @Published private(set) var undoAction: ((Model) -> Void)?
+  private var discardRemoval: (() -> Void)?
+  func saveUndo(discard: (() -> Void)? = nil, restore: @escaping (Model) -> Void) {
+    clearUndo()
+    undoAction = restore
+    discardRemoval = discard
+  }
+  func clearUndo() {
+    discardRemoval?()
+    discardRemoval = nil
+    undoAction = nil
+  }
+  func undoRemoval() {
+    guard let restore = undoAction else { return }
+    discardRemoval = nil
+    undoAction = nil
+    withAnimation(small) { restore(self) }
+  }
+  func removeFile(_ url: URL, from files: RecentFiles) {
+    if latestFile == url { presentFile(nil) }
+    guard let undo = files.remove(url) else { return }
+    saveUndo { model in
+      if !undo() { model.warn("File unavailable") }
+    }
+  }
+  func togglePin(_ shot: Shot) {
+    let url = shot.stored.url
+    if !pinned.insert(url).inserted { pinned.remove(url) }
+    trim()
+    saveHistory()
+  }
+  func collect(_ urls: [URL]) {
+    var seen = Set(collection)
+    let extra = urls.filter { $0.isFileURL && seen.insert($0).inserted }
+    if !extra.isEmpty { collection += extra }
+  }
   func saveHistory() {
     history?.save(groups, preserving: host?.blocked ?? [])
   }
@@ -72,10 +119,17 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       kept += batch.shots.count
       return keep
     }
-    for batch in groups.dropFirst(retained.count) {
-      for shot in batch.shots { history?.discard(shot.stored) }
+    let protected = pinned.union(collection)
+    let saved = groups.dropFirst(retained.count).compactMap { batch -> Batch? in
+      var batch = batch
+      batch.shots.removeAll { shot in
+        if protected.contains(shot.stored.url) { return false }
+        history?.discard(shot.stored)
+        return true
+      }
+      return batch.shots.isEmpty ? nil : batch
     }
-    groups = Array(retained)
+    groups = Array(retained) + saved
     validateExpansion()
     selected.formIntersection(all.map(\.id))
     updateRangePreview()
@@ -365,7 +419,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     CGRect(x: closedFrame.maxX - 360, y: closedFrame.maxY - panelHeight, width: 360, height: panelHeight)
   }
   var headerShot: Shot? {
-    guard filter == .screenshots, panelHeight >= 438,
+    guard tool == nil, filter == .screenshots, panelHeight >= 438,
           let latest = groups.first, !latest.phone else { return nil }
     return latest.shots.first
   }
@@ -422,6 +476,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     host?.closePreview()
     withAnimation(flow) {
       overview = nil
+      tool = nil
       filter = source
       if source != .files, unfolded, let b = pending {
         expandedBatchID = b.id
@@ -438,6 +493,7 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
     host?.closePreview()
     withAnimation(flow) {
       overview = nil
+      tool = nil
       if collapseStack {
         unfolded = false
       }
@@ -447,10 +503,42 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       hot = nil
       cancelSelection()
     }
+    host?.returnFromShortcut()
   }
-  func dismiss(_ items: [Shot]) {
+  func dismiss(_ items: [Shot], undoable: Bool = false) {
     host?.closePreview()
     let gone = Set(items.map { $0.id })
+    let paths = Set(items.map { $0.stored.url })
+    if undoable {
+      let affected = groups.filter { $0.shots.contains { gone.contains($0.id) } }
+      let order = groups.map(\.id)
+      let pins = pinned.intersection(paths)
+      let collected = collection.filter(paths.contains)
+      saveUndo(discard: { [history] in
+        for item in items { history?.discard(item.stored) }
+      }) { model in
+        for original in affected {
+          var restored = original
+          let current = model.groups.firstIndex { $0.id == original.id }
+          let remaining = current.map { model.groups[$0].shots } ?? []
+          restored.shots = original.shots.filter { shot in
+            gone.contains(shot.id) ? shot.stored.current : remaining.contains { $0.id == shot.id }
+          }
+          if let current { model.groups[current] = restored }
+          else if !restored.shots.isEmpty {
+            let later = Set(order.drop(while: { $0 != original.id }).dropFirst())
+            let next = model.groups.firstIndex { later.contains($0.id) }
+            model.groups.insert(restored, at: next ?? model.groups.count)
+          }
+        }
+        model.pinned.formUnion(pins)
+        model.collect(collected)
+        model.trim()
+        model.saveHistory()
+      }
+    }
+    pinned.subtract(paths)
+    collection.removeAll(where: paths.contains)
     withAnimation(flow) {
       hot = nil
       groups = groups.compactMap { b in
@@ -462,12 +550,12 @@ let actionBlue = Color(red: 0.015, green: 0.38, blue: 0.88)
       selected.subtract(gone)
       updateRangePreview()
       saveHistory()
-      for item in items { history?.discard(item.stored) }
+      if !undoable { for item in items { history?.discard(item.stored) } }
       if pending == nil { latestID = nil }
       if (pending?.shots.count ?? 0) < 2 { unfolded = false }
       if filter != .files {
         if lines.isEmpty { filter = .screenshots }
-        if groups.isEmpty { fold() }
+        if groups.isEmpty && !undoable { fold() }
       }
     }
   }

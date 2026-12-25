@@ -168,11 +168,16 @@ extension Controller: NSWindowDelegate, NSDraggingDestination {
   func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     defer { model.acceptingDrop = false }
     guard draggingUpdated(sender) == .copy else { return false }
-    return importItems(sender.draggingPasteboard)
+    let accepted = importItems(sender.draggingPasteboard, collect: NSEvent.modifierFlags.contains(.option))
+    if accepted && preferences.bool(forKey: "dropHaptic") {
+      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+    return accepted
   }
 
-  func importItems(_ board: NSPasteboard) -> Bool {
+  func importItems(_ board: NSPasteboard, collect: Bool = false) -> Bool {
     guard let history = model.history else { return false }
+    let collecting = collect || model.tool == .collection
     let items = board.pasteboardItems ?? []
     let hasPromises = board.availableType(from: ImageDrop.promiseTypes) != nil
     var receivers = (hasPromises ? board.readObjects(forClasses: [NSFilePromiseReceiver.self])
@@ -187,7 +192,7 @@ extension Controller: NSWindowDelegate, NSDraggingDestination {
         let kind = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]),
         kind.isSymbolicLink != true, kind.isDirectory == true || kind.isRegularFile == true {
         files.append(url)
-        if kind.isDirectory == true || UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) != true {
+        if collecting || kind.isDirectory == true || UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) != true {
           continue
         }
       }
@@ -201,19 +206,32 @@ extension Controller: NSWindowDelegate, NSDraggingDestination {
       }
     }
     let hint = "Copy the image, open the Inbox and press ⌘V."
+    if collecting, !files.isEmpty {
+      let valid = files.compactMap(RecentFiles.accepted)
+      model.collect(valid)
+      if drops.isEmpty && promises.isEmpty {
+        guard !valid.isEmpty else { model.warn("Choose a local file or folder."); return false }
+        arrivalFeedback()
+        if model.tool != .collection { model.warn("Collection · \(model.collection.count) items") }
+        return true
+      }
+    }
     if drops.isEmpty && promises.isEmpty {
       let accepted = filesArrived(files, manual: true)
       if !accepted { model.warn(files.isEmpty ? hint : "Choose a local file or folder.") }
       return accepted
     }
-    if !files.isEmpty { recentFiles.add(files) }
+    if !files.isEmpty && !collecting { recentFiles.add(files) }
     if !drops.isEmpty {
       Task {
         var images = [Incoming]()
         for options in drops {
           if let image = await ImageDrop.firstImage(options, into: history) { images.append(image) }
         }
-        if !images.isEmpty { arrived(images, phone: false, manual: true) }
+        if !images.isEmpty {
+          if collecting { model.collect(images.map { $0.file.url }) }
+          arrived(images, phone: false, manual: true)
+        }
         if images.count != drops.count { model.warn(hint) }
       }
     }
@@ -228,8 +246,10 @@ extension Controller: NSWindowDelegate, NSDraggingDestination {
         let kept = error == nil ? folder.receive(url, into: history) : nil
         Task { @MainActor in
           if let kept {
+            if collecting { self.model.collect([kept.file.url]) }
             self.arrived([kept], phone: false, manual: true)
           } else if let image = await ImageDrop.firstImage(fallback, into: history) {
+            if collecting { self.model.collect([image.file.url]) }
             self.arrived([image], phone: false, manual: true)
           } else {
             self.model.warn(hint)

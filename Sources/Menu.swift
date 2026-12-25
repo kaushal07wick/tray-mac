@@ -101,6 +101,9 @@ extension Controller {
       let i = root.addItem(withTitle: name, action: act, keyEquivalent: "")
       i.target = self
     }
+    for menu in [toolsMenu(), preferencesMenu()] {
+      root.addItem(withTitle: menu.title, action: nil, keyEquivalent: "").submenu = menu
+    }
     return root
   }
   static let dismissTitle = "Close Downloads After AirDrop"
@@ -187,6 +190,7 @@ extension Controller {
   }
   func menuWillOpen(_ menu: NSMenu) {
     menuOpen = true
+    menu.item(withTitle: "Undo Removal")?.isEnabled = model.undoAction != nil
     if welcome?.playing == true { finishWelcome() }
     idleDeadline = nil
   }

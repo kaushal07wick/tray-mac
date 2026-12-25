@@ -38,9 +38,20 @@ struct UpdateInstall {
       try bytes.write(to: file, options: .withoutOverwriting)
       if swift { sources.append(file.path) }
     }
+    // Keep WebP export on local rebuilds when its original build tools are still installed.
+    var codec = [String]()
+    #if TRAY_WEBP
+      let webp = "/opt/homebrew/opt/webp"
+      let archives = [webp + "/lib/libwebp.a", webp + "/lib/libsharpyuv.a"]
+      if archives.allSatisfy(fm.isReadableFile), fm.isReadableFile(atPath: webp + "/COPYING") {
+        codec = ["-D", "TRAY_WEBP"] + archives
+        try fm.copyItem(atPath: webp + "/COPYING",
+                        toPath: contents.appendingPathComponent("Resources/WebP-LICENSE.txt").path)
+      }
+    #endif
     try run("/usr/bin/xcrun", ["--sdk", "macosx", "swiftc", "-target", "arm64-apple-macos26.0",
       "-swift-version", "5", "-parse-as-library", "-O", "-module-cache-path",
-      stage.appendingPathComponent("cache").path] + sources.sorted() + ["-o", executable.path],
+      stage.appendingPathComponent("cache").path] + codec + sources.sorted() + ["-o", executable.path],
       error: .build)
     try run("/usr/bin/codesign", ["--force", "--sign", "-", target.path], error: .build)
     try run("/usr/bin/codesign", ["--verify", "--strict", "--deep", target.path], error: .build)

@@ -82,7 +82,8 @@ struct TrayOverview: View {
       ShotSurface(image: shot.preview, w: items.frame.width, h: items.frame.height,
                   radius: items.radius, active: false, floating: true)
         .overlay {
-          Grab(shots: [shot], showHand: true, drop: { if !$0.isEmpty { m.host?.hideOverview() } }) {
+          Grab(shots: [shot], actions: { m.host?.itemMenu(shot.file.url, shot: shot) },
+               showHand: true, drop: { if !$0.isEmpty { m.host?.hideOverview() } }) {
             m.show(shot.phone ? .airDrop : .screenshots)
           }
           .accessibilityLabel(shot.phone ? "Drag latest image or open AirDrop" : "Drag latest image or open Screenshots")

@@ -120,6 +120,10 @@ import UniformTypeIdentifiers
     try await checkHistory(root: root, board: board)
     try checkRecentFiles(root: root)
     try await checkImageDrops(root: root, board: board)
+    try await checkClipboardHistory(root: root)
+    try await checkEditor(root: root)
+    try await checkSearch(root: root)
+    try await checkTools(root: root, board: board)
     try await checkInbox(root: root, board: board, pref: pref)
     if ProcessInfo.processInfo.environment["TRAY_INBOX_ONLY"] == "1" { return }
     let mac = try fixture(root.appendingPathComponent("Screenshot – A.png"), 3456, 2234, 1)

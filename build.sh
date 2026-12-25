@@ -24,16 +24,24 @@ if [[ ${1:-} == capture ]]; then
   xcrun swiftc "${flags[@]}" Sources/Intake.swift Sources/Transfer.swift Tests/NativeCapture.swift -o "$build/native-check"
   exec "$build/native-check" "${2:-}"
 fi
+webp=/opt/homebrew/opt/webp
+appFlags=(-j 6)
+if [[ -r "$webp/lib/libwebp.a" && -r "$webp/lib/libsharpyuv.a" && -r "$webp/COPYING" ]]; then
+  appFlags+=(-D TRAY_WEBP "$webp/lib/libwebp.a" "$webp/lib/libsharpyuv.a")
+else
+  echo "Building without WebP export. Install webp with Homebrew to include it." >&2
+fi
 if [[ ${1:-} == test ]]; then
   xcrun swiftc "${flags[@]}" Sources/Intake.swift Tests/Watch.swift -o "$build/watch"
   "$build/watch"
-  xcrun swiftc "${flags[@]}" -D TESTS Sources/*.swift Tests/Checks.swift Tests/Dismissal.swift \
-    Tests/Inbox.swift Tests/History.swift Tests/ImageDrops.swift Tests/RecentFileChecks.swift -o "$build/check"
+  xcrun swiftc "${flags[@]}" "${appFlags[@]}" -D TESTS Sources/*.swift Tests/Checks.swift Tests/Dismissal.swift \
+    Tests/Inbox.swift Tests/History.swift Tests/ImageDrops.swift Tests/RecentFileChecks.swift \
+    Tests/ClipboardChecks.swift Tests/EditorChecks.swift Tests/SearchChecks.swift Tests/ToolChecks.swift -o "$build/check"
   "$build/check"
   exit 0
 fi
 
-dest="$build"
+dest="${TRAY_BUILD_DIR:-$build}"
 if [[ ${1:-} == install ]]; then
   dest="${TRAY_INSTALL_DIR:-$HOME/Applications}"
   if [[ -z ${TRAY_INSTALL_DIR:-} && -e /Applications/Tray.app ]]; then
@@ -55,7 +63,8 @@ echo "Building Tray…"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/"
 cp -R Resources/Tray.icns Resources/Tour "$app/Contents/Resources/"
-xcrun swiftc "${flags[@]}" -O Sources/*.swift -o "$app/Contents/MacOS/Tray"
+if [[ -r "$webp/COPYING" ]]; then cp "$webp/COPYING" "$app/Contents/Resources/WebP-LICENSE.txt"; fi
+xcrun swiftc "${flags[@]}" "${appFlags[@]}" -O Sources/*.swift -o "$app/Contents/MacOS/Tray"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 if [[ ${1:-} == update ]]; then
